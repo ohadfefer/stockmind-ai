@@ -1,0 +1,9 @@
+target/
+
+# Secrets for local runs; .env.example is the committed template
+.env.local
+
+# IDE files
+.idea/
+*.iml
+.vscode/

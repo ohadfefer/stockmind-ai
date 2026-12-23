@@ -1,0 +1,11 @@
+target
+.env*
+.git
+.gitignore
+.gitattributes
+.idea
+*.iml
+.DS_Store
+README.md
+Dockerfile
+.dockerignore

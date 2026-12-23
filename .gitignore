@@ -10,6 +10,9 @@
 # macOS Finder view settings, created in every folder Finder opens
 .DS_Store
 
+# IntelliJ project settings
+.idea/
+
 # Local TODO scratchpads
 stripe-todo.txt
 android-emulator-setup.txt

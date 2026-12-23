@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: auth-service
+  config:
+    # Local secrets. Two paths because IntelliJ runs from the repo root and
+    # ./mvnw from this folder. In production neither file exists: Fly sets
+    # real environment variables.
+    import:
+      - optional:file:./.env.local[.properties]
+      - optional:file:./auth-service/.env.local[.properties]
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+auth:
+  # Empty when unset, which AuthProperties rejects at startup. Without the ":" Spring
+  # would keep the literal text "${AUTH_SERVICE_KEY}" as the key.
+  service-key: ${AUTH_SERVICE_KEY:}
