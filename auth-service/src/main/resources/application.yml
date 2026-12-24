@@ -1,16 +1,21 @@
 spring:
   application:
     name: auth-service
-  config:
-    # Local secrets. Two paths because IntelliJ runs from the repo root and
-    # ./mvnw from this folder. In production neither file exists: Fly sets
-    # real environment variables.
-    import:
-      - optional:file:./.env.local[.properties]
-      - optional:file:./auth-service/.env.local[.properties]
-  mvc:
-    problemdetails:
-      enabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    hikari:
+      # Times are in milliseconds. Keep no idle connections, so Neon can suspend when nobody is logging in.
+      minimum-idle: 0
+      maximum-pool-size: 3
+      idle-timeout: 60000
+      connection-timeout: 5000
+      data-source-properties:
+        ApplicationName: auth-service
+        # Seconds. A dead connection must fail instead of holding a request forever.
+        connectTimeout: 5
+        socketTimeout: 10
 
 server:
   port: ${PORT:8081}
@@ -20,8 +25,25 @@ management:
     web:
       exposure:
         include: health
+  health:
+    db:
+      # The host polls health all day; a query each time would never let Neon suspend.
+      enabled: false
 
 auth:
   # Empty when unset, which AuthProperties rejects at startup. Without the ":" Spring
   # would keep the literal text "${AUTH_SERVICE_KEY}" as the key.
   service-key: ${AUTH_SERVICE_KEY:}
+  jwt-private-key: ${AUTH_JWT_PRIVATE_KEY:}
+
+---
+# Local secrets, in two places because IntelliJ runs from the repo root and ./mvnw from
+# this folder. In production neither file exists: Fly sets real environment variables.
+# Tests don't read them, so a test can never reach the real database.
+spring:
+  config:
+    activate:
+      on-profile: "!test"
+    import:
+      - optional:file:./.env.local[.properties]
+      - optional:file:./auth-service/.env.local[.properties]

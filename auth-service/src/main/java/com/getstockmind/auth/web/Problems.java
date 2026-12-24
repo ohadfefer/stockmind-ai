@@ -4,6 +4,7 @@ import java.net.URI;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.web.ErrorResponseException;
 
 /**
  * RFC 9457 problem+json in the same shape as the frontend's {@code lib/http/problem.ts}:
@@ -22,6 +23,11 @@ public final class Problems {
 		problem.setTitle(title);
 		problem.setProperty("code", code);
 		return problem;
+	}
+
+	/** The same problem as an exception, for code below the controllers. */
+	public static ErrorResponseException exception(HttpStatus status, String code, String title) {
+		return new ErrorResponseException(status, of(status, code, title), null);
 	}
 
 }

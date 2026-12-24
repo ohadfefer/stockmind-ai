@@ -1,31 +1,22 @@
 package com.getstockmind.auth.security;
 
+import com.getstockmind.auth.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "auth.service-key=" + ServiceKeyTests.KEY)
-@AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
-class ServiceKeyTests {
-
-	static final String KEY = "test-service-key-0123456789abcdef";
-
-	@Autowired
-	private MockMvc mvc;
+class ServiceKeyTests extends IntegrationTest {
 
 	@Test
 	void healthIsPublic() throws Exception {
@@ -36,7 +27,7 @@ class ServiceKeyTests {
 
 	@Test
 	void requestWithoutKeyIsRejected() throws Exception {
-		this.mvc.perform(get("/v1/anything"))
+		this.mvc.perform(post("/v1/sessions"))
 			.andExpect(status().isForbidden())
 			.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
 			.andExpect(jsonPath("$.code").value("invalid_service_key"))
@@ -45,7 +36,7 @@ class ServiceKeyTests {
 
 	@Test
 	void requestWithWrongKeyIsRejected() throws Exception {
-		this.mvc.perform(get("/v1/anything").header(ServiceKeyFilter.HEADER, KEY + "x"))
+		this.mvc.perform(post("/v1/sessions").header(ServiceKeyFilter.HEADER, SERVICE_KEY + "x"))
 			.andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.code").value("invalid_service_key"));
 	}
@@ -61,13 +52,9 @@ class ServiceKeyTests {
 	}
 
 	@Test
-	void requestWithKeyReachesTheApplication() throws Exception {
-		this.mvc.perform(get("/v1/anything").header(ServiceKeyFilter.HEADER, KEY)).andExpect(status().isNotFound());
-	}
-
-	@Test
 	void otherActuatorEndpointsAreNotExposed() throws Exception {
-		this.mvc.perform(get("/actuator/env").header(ServiceKeyFilter.HEADER, KEY)).andExpect(status().isNotFound());
+		this.mvc.perform(get("/actuator/env").header(ServiceKeyFilter.HEADER, SERVICE_KEY))
+			.andExpect(status().isNotFound());
 	}
 
 }

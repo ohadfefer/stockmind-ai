@@ -10,7 +10,7 @@ COPY .mvn .mvn
 RUN ./mvnw -B -q dependency:go-offline
 
 COPY src src
-# Tests run before the image is built (locally and in CI), not inside it.
+# Tests need Docker themselves, so they run separately: ./mvnw verify
 RUN ./mvnw -B -q package -DskipTests \
  && java -Djarmode=tools -jar target/auth-service.jar extract --layers --destination extracted
 
