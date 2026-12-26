@@ -1,4 +1,4 @@
-import { auth0 } from "@/lib/auth0"
+import { getSession, type Session } from "@/lib/auth/session"
 import { findUserIdByAuth0Id } from "@/services/user-service"
 import { getOrCreateDefaultAccount } from "@/services/account/account-service"
 import {
@@ -23,14 +23,16 @@ import { PayloadTooLargeError } from "@/lib/http/read-json-body"
  *   withUser    — + userId
  *   withAccount — + accountId (creates the default account if absent)
  *
- * All three catch anything thrown while resolving the context *or* inside the
+ * withoutSession is for the few public routes that log someone in or out. It
+ * adds the error handling below and no auth, so scripts/check-route-auth.mjs
+ * rejects it on any path missing from PUBLIC_API_ROUTES.
+ *
+ * All of them catch anything thrown while resolving the context *or* inside the
  * handler, log it, and return a generic problem+json 500. Resolution has to be
  * inside the guard too: getOrCreateDefaultAccount writes three rows and does
  * not swallow, so an unguarded failure there would escape as Next's default
  * HTML 500 — the one response shape this file exists to prevent.
  */
-
-type Session = NonNullable<Awaited<ReturnType<typeof auth0.getSession>>>
 
 export interface AuthContext {
   session: Session
@@ -118,12 +120,18 @@ async function guard(
   }
 }
 
+export function withoutSession(
+  handler: (request: Request) => Promise<Response>,
+): (request: Request) => Promise<Response> {
+  return (request) => guard("withoutSession", request, () => handler(request))
+}
+
 export function withAuth<P = EmptyParams>(
   handler: Handler<AuthContext, P>,
 ): WrappedHandler<P> {
   return (request, routeCtx) =>
     guard("withAuth", request, async () => {
-      const session = await auth0.getSession()
+      const session = await getSession()
       if (!session) return unauthenticated()
 
       return handler(request, { session }, routeCtx)
@@ -135,7 +143,7 @@ export function withUser<P = EmptyParams>(
 ): WrappedHandler<P> {
   return (request, routeCtx) =>
     guard("withUser", request, async () => {
-      const session = await auth0.getSession()
+      const session = await getSession()
       if (!session) return unauthenticated()
 
       const userId = await findUserIdByAuth0Id(session.user.sub)
@@ -150,7 +158,7 @@ export function withAccount<P = EmptyParams>(
 ): WrappedHandler<P> {
   return (request, routeCtx) =>
     guard("withAccount", request, async () => {
-      const session = await auth0.getSession()
+      const session = await getSession()
       if (!session) return unauthenticated()
 
       const userId = await findUserIdByAuth0Id(session.user.sub)

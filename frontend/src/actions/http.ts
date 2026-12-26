@@ -6,10 +6,9 @@
  * wrapper checks res.ok, parses the problem+json shape every route now returns,
  * and throws ApiError so callers see a failure as a failure.
  *
- * It also catches the session-expiry case that used to fail silently: the proxy
- * redirects an unauthenticated request to the landing page, so the XHR lands on
- * 200 text/html and res.ok is true. That is detected here and routed to login
- * rather than surfacing as an opaque JSON parse error.
+ * It also catches a request that was redirected to an HTML page: that arrives as
+ * 200 text/html, so res.ok is true. It is routed to login rather than surfacing
+ * as an opaque JSON parse error.
  */
 
 export class ApiError extends Error {
@@ -59,6 +58,13 @@ function redirectTo(path: string) {
   if (typeof window !== "undefined") window.location.href = path
 }
 
+/** Logging in again brings the user back to the page they were on. */
+function redirectToLogin() {
+  if (typeof window === "undefined") return
+  const { pathname, search } = window.location
+  redirectTo(`/login?returnTo=${encodeURIComponent(pathname + search)}`)
+}
+
 /** The RFC 9457 members we lift onto ApiError; anything else becomes `extra`. */
 const PROBLEM_MEMBERS = new Set(["type", "title", "status", "detail", "code"])
 
@@ -94,7 +100,7 @@ export async function apiRequest(
     // A 2xx that isn't JSON means the proxy bounced us to an HTML page.
     const contentType = res.headers.get("content-type") ?? ""
     if (res.status !== 204 && contentType.includes("text/html")) {
-      if (redirectOnAuthFailure) redirectTo("/auth/login")
+      if (redirectOnAuthFailure) redirectToLogin()
       throw new ApiError(401, "unauthenticated", "Session expired")
     }
     return res
@@ -108,7 +114,7 @@ export async function apiRequest(
   // caller that must not navigate must not navigate to /onboarding either.
   if (redirectOnAuthFailure) {
     if (error.status === 401) {
-      redirectTo("/auth/login")
+      redirectToLogin()
     } else if (error.status === 403 && error.code === "onboarding_required") {
       redirectTo("/onboarding")
     }

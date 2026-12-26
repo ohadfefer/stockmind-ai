@@ -28,7 +28,7 @@ function RequiredMark() {
 
 /**
  * A field the user can look at but not change — phone and date of birth have
- * no column behind them yet, and email belongs to Auth0. Rendered as a real
+ * no column behind them yet, and email belongs to auth-service. Rendered as a real
  * disabled input rather than plain text so the row keeps the grid's rhythm.
  */
 function ReadOnlyField({

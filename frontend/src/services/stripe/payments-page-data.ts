@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation"
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 import {
   getSubscriptionForAuth0Id,
   type UserSubscriptionView,
@@ -48,8 +48,8 @@ function logAndRethrow(label: string) {
  * take down the settings page or the "Manage in portal" button.
  */
 export async function loadPaymentsPageData(): Promise<PaymentsPageData> {
-  const session = await auth0.getSession()
-  if (!session) redirect("/auth/login")
+  const session = await getSession()
+  if (!session) redirect("/login")
   const auth0Id = session.user.sub
 
   const subscriptionPromise = getSubscriptionForAuth0Id(auth0Id).catch(

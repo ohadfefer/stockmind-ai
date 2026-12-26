@@ -2,7 +2,10 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { ApiError } from "@/actions/http"
 import { submitOnboarding } from "@/actions/onboarding"
+import { logOutAndLeave } from "@/components/auth/log-out"
+import { Button } from "@/components/ui/button"
 import type {
   ExperienceLevel,
   Motivation,
@@ -79,8 +82,12 @@ export default function OnboardingPage() {
         engagementCadence,
       })
       router.push("/dashboard")
-    } catch {
-      setSubmitError("Something went wrong. Please try again.")
+    } catch (err) {
+      setSubmitError(
+        err instanceof ApiError && err.code === "email_taken"
+          ? err.message
+          : "Something went wrong. Please try again.",
+      )
       setLoading(false)
     }
   }
@@ -177,6 +184,21 @@ export default function OnboardingPage() {
           error={submitError}
         />
       )}
+
+      {/* Every other page sends an unfinished user back here, so this is their
+          only way out of the account. */}
+      <div className="mt-6 text-center">
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          onClick={logOutAndLeave}
+          disabled={loading}
+          className="text-muted-foreground"
+        >
+          Log out
+        </Button>
+      </div>
     </div>
   )
 }

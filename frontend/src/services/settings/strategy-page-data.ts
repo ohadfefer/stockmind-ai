@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation"
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 import { findUserIdByAuth0Id } from "@/services/user-service"
 import { getUserProfile, type UserProfile } from "@/services/user-profile-service"
 
@@ -33,8 +33,8 @@ async function loadProfile(auth0Id: string): Promise<UserProfile> {
  * paints before Neon answers. Same shape as loadPaymentsPageData.
  */
 export async function loadStrategyPageData(): Promise<StrategyPageData> {
-  const session = await auth0.getSession()
-  if (!session) redirect("/auth/login")
+  const session = await getSession()
+  if (!session) redirect("/login")
 
   const profilePromise = loadProfile(session.user.sub).catch(
     logAndRethrow("strategy profile failed"),

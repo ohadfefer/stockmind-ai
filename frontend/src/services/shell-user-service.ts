@@ -47,7 +47,7 @@ export async function getShellUser(auth0Id: string): Promise<ShellUser | null> {
         const rows = await sql`
           SELECT full_name, onboarded_at IS NOT NULL AS onboarded
           FROM users
-          WHERE auth0_id = ${auth0Id}
+          WHERE auth_id = ${auth0Id}
         `
         const row = rows[0]
         if (!row) return null

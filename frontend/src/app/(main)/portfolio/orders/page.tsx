@@ -1,6 +1,6 @@
 import { ArrowLeft, ClipboardList } from "lucide-react"
 import Link from "next/link"
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 import { getUserIdByAuth0Id } from "@/services/user-service"
 import { getOrCreateDefaultAccount } from "@/services/account/account-service"
 import { getOrdersByAccountId, type Order } from "@/services/order-service"
@@ -10,7 +10,7 @@ import { MobileDataCard } from "@/components/mobile/mobile-data-card"
 import { formatMoneyOrDash } from "@/lib/format"
 
 export default async function OrdersPage() {
-  const session = await auth0.getSession()
+  const session = await getSession()
   let orders: Order[] = []
 
   if (session) {

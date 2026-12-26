@@ -1,6 +1,7 @@
+import Link from "next/link"
 import { redirect } from "next/navigation"
 import { BarChart3, Brain, TrendingUp } from "lucide-react"
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 import { DemoLogin } from "@/components/landing/demo-login"
 import { LandingHero } from "@/components/landing/landing-hero"
 import { Button } from "@/components/ui/button"
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button"
 export default async function LandingPage() {
   // Public front door. Logged-in users skip the marketing splash and go
   // straight to the dashboard.
-  const session = await auth0.getSession()
+  const session = await getSession()
   if (session) {
     redirect("/dashboard")
   }
@@ -65,17 +66,12 @@ export default async function LandingPage() {
             </p>
           </div>
 
-          {/* Auth CTAs. Plain anchors (not next/link) because /auth/* is handled
-              by the Auth0 middleware, not the App Router — these need a real
-              browser navigation. */}
           <div className="mt-8 flex flex-col gap-3">
             <Button asChild className="w-full">
-              <a href="/auth/login?returnTo=/dashboard">Log in</a>
+              <Link href="/login">Log in</Link>
             </Button>
             <Button asChild variant="outline" className="w-full">
-              <a href="/auth/login?screen_hint=signup&returnTo=/onboarding">
-                Sign up
-              </a>
+              <Link href="/signup">Sign up</Link>
             </Button>
           </div>
 

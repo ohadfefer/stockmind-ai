@@ -1,4 +1,4 @@
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 import {
   resolveAccountContext,
   type AccountContext,
@@ -40,7 +40,7 @@ interface PortfolioContext extends AccountContext {
 }
 
 async function resolvePortfolioContext(): Promise<PortfolioContext | null> {
-  const session = await auth0.getSession()
+  const session = await getSession()
   if (!session) return null
 
   const [ctx, subscription] = await Promise.all([

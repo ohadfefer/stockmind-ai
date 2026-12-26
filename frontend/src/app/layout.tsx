@@ -1,8 +1,6 @@
 import type { Metadata, Viewport } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
-import { Auth0Provider } from "@auth0/nextjs-auth0/client"
 import { Analytics } from "@vercel/analytics/next"
-import { auth0 } from "@/lib/auth0"
 import { ServiceWorkerRegistration } from "@/components/pwa/service-worker-registration"
 import { Toaster } from "@/components/ui/sonner"
 import "./globals.css"
@@ -45,19 +43,15 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
 }
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const session = await auth0.getSession()
-
   return (
     <html lang="en">
       <body className="font-sans antialiased">
-        <Auth0Provider user={session?.user}>
-          {children}
-        </Auth0Provider>
+        {children}
         <ServiceWorkerRegistration />
         <Toaster />
         <Analytics />

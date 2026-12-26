@@ -1,62 +1,44 @@
 "use client"
 
 import { useState } from "react"
-import { Check, Copy, Play } from "lucide-react"
+import { Play } from "lucide-react"
 import { toast } from "sonner"
+import { logIn } from "@/actions/auth"
+import { ApiError } from "@/actions/http"
+import { Spinner } from "@/components/ui/spinner"
 
-// Shared recruiter demo account. Auth0 Universal Login can prefill the email
-// via login_hint, but never the password (no such parameter, by design), so we
-// surface the password here as a one-click copy.
+// Shared recruiter demo account. The password is public on purpose.
 const DEMO_EMAIL = "demo@getstockmind.com"
 const DEMO_PASSWORD = "demouser1!"
 
-// encodeURIComponent escapes reserved characters (e.g. "@" → %40) so the email
-// is safe to drop into the query value.
-const DEMO_LOGIN_HREF = `/auth/login?login_hint=${encodeURIComponent(
-  DEMO_EMAIL,
-)}&returnTo=/dashboard`
-
 export function DemoLogin() {
-  const [copied, setCopied] = useState(false)
+  const [loading, setLoading] = useState(false)
 
-  async function copyPassword() {
+  async function handleClick() {
+    setLoading(true)
     try {
-      await navigator.clipboard.writeText(DEMO_PASSWORD)
-      setCopied(true)
-      toast.success("Password copied — paste it on the login screen")
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error(`Couldn't copy. Password: ${DEMO_PASSWORD}`)
+      await logIn(DEMO_EMAIL, DEMO_PASSWORD)
+      window.location.assign("/dashboard")
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Couldn't open the demo. Try again.")
+      setLoading(false)
     }
   }
 
   return (
     <div className="flex w-full max-w-sm flex-col gap-3">
-      {/* Plain anchor (not next/link): /auth/* is handled by the Auth0
-          middleware, so this needs a real navigation. */}
-      <a
-        href={DEMO_LOGIN_HREF}
-        className="border-primary/40 bg-primary/5 text-foreground hover:bg-primary/10 flex items-center justify-center gap-2 rounded-lg border px-4 py-3 text-sm font-semibold transition-colors"
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={loading}
+        className="border-primary/40 bg-primary/5 text-foreground hover:bg-primary/10 flex items-center justify-center gap-2 rounded-lg border px-4 py-3 text-sm font-semibold transition-colors disabled:opacity-50"
       >
-        <Play className="h-4 w-4" />
+        {loading ? <Spinner /> : <Play className="h-4 w-4" />}
         Explore the live demo
-      </a>
+      </button>
 
-      <p className="text-muted-foreground text-xs">
-        Email is pre-filled. Use password{" "}
-        <button
-          type="button"
-          onClick={copyPassword}
-          className="bg-muted text-foreground hover:bg-muted/80 inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono transition-colors"
-        >
-          {DEMO_PASSWORD}
-          {copied ? (
-            <Check className="h-3 w-3" />
-          ) : (
-            <Copy className="h-3 w-3" />
-          )}
-        </button>{" "}
-        to sign in.
+      <p className="text-muted-foreground text-center text-xs">
+        One click, no account needed.
       </p>
     </div>
   )

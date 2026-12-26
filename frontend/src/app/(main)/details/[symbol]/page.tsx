@@ -21,7 +21,7 @@ import { CreateAlertDialog } from "@/components/alerts/create-alert-dialog"
 import { getStockData } from "@/services/stock/stock-service"
 import { getUserIdByAuth0Id } from "@/services/user-service"
 import { isFollowing } from "@/services/watchlist/watchlist-items-service"
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 
 export default async function DetailsPage({
   params,
@@ -33,7 +33,7 @@ export default async function DetailsPage({
 
   const [stock, session] = await Promise.all([
     getStockData(upperSymbol),
-    auth0.getSession(),
+    getSession(),
   ])
 
   let initialFollowing = false

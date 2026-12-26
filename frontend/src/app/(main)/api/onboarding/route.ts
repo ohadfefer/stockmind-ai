@@ -1,7 +1,7 @@
 import { withAuth } from "@/lib/http/with-auth"
-import { invalid, noContent } from "@/lib/http/problem"
+import { conflict, invalid, noContent } from "@/lib/http/problem"
 import { readJsonBody } from "@/lib/http/read-json-body"
-import { insertUser, parseFullName } from "@/services/user-service"
+import { EmailTakenError, insertUser, parseFullName } from "@/services/user-service"
 import { revalidateShellUser } from "@/services/shell-user-service"
 import { createDefaultAccount, getDefaultAccountId } from "@/services/account/account-service"
 import { logAudit } from "@/services/audit-log-service"
@@ -41,18 +41,23 @@ function validate(body: unknown): OnboardingPayload | string {
  * 500; the hand-rolled try/catch that used to do that is gone.
  */
 export const POST = withAuth(async (request, { session }) => {
-  const { sub: auth0Id, email, picture } = session.user
-  if (!email) return invalid("Session is missing an email address")
+  const { sub: auth0Id, email } = session.user
 
   const parsed = validate(await readJsonBody(request))
   if (typeof parsed === "string") return invalid(parsed)
 
-  const { userId, wasCreated } = await insertUser({
+  const inserted = await insertUser({
     auth0Id,
     email,
     fullName: parsed.fullName,
-    imageUrl: picture ?? null,
+  }).catch((err) => {
+    if (err instanceof EmailTakenError) return null
+    throw err
   })
+  if (!inserted) {
+    return conflict("email_taken", "This email already belongs to another account.")
+  }
+  const { userId, wasCreated } = inserted
 
   let accountId: number | null = null
   if (wasCreated) {

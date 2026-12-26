@@ -1,4 +1,4 @@
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 import { getDb } from "@/lib/db"
 import {
   getAccountDetails,
@@ -22,7 +22,7 @@ export interface AccountContext {
 async function resolveUserAccount(): Promise<
   { userId: number; account: AccountDetails } | null
 > {
-  const session = await auth0.getSession()
+  const session = await getSession()
   if (!session) return null
 
   // User, default account and balance in one round trip instead of three.
@@ -49,7 +49,7 @@ async function resolveUserAccount(): Promise<
       ORDER BY opened_at
       LIMIT 1
     ) a ON true
-    WHERE u.auth0_id = ${session.user.sub}
+    WHERE u.auth_id = ${session.user.sub}
   `
 
   const row = rows[0]

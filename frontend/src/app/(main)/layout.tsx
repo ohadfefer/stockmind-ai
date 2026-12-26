@@ -5,7 +5,7 @@ import { MobileFooter } from "@/components/mobile/mobile-footer"
 import { NavHistoryTracker } from "@/components/nav-history-tracker"
 import { NavigationLoaderProvider } from "@/components/navigation-loader"
 import { MainContainer } from "@/components/main-container"
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 import { getShellUser } from "@/services/shell-user-service"
 import { getSubscriptionForAuth0Id } from "@/services/stripe/subscription-service"
 
@@ -14,7 +14,7 @@ export default async function MainLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const session = await auth0.getSession()
+  const session = await getSession()
   const user = session?.user ?? null
   const shellUser = user ? await getShellUser(user.sub) : null
 
@@ -29,7 +29,6 @@ export default async function MainLayout({
 
   const userProps: SidebarUserProps = {
     userName: shellUser?.fullName,
-    userImage: user?.picture ?? undefined,
     userPlan: subscription?.plan,
   }
 

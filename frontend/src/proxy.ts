@@ -1,90 +1,99 @@
-import { NextRequest, NextResponse, NextFetchEvent } from "next/server"
-import { auth0 } from "@/lib/auth0"
-import { logAudit } from "@/services/audit-log-service"
-import { getUserIdByAuth0Id } from "@/services/user-service"
-import { getDefaultAccountId } from "@/services/account/account-service"
-import { getClientIp } from "@/lib/request-ip"
+import { NextRequest, NextResponse } from "next/server"
+import { verifyAccessToken, verifyNewAccessToken } from "@/lib/auth/access-token"
+import {
+  AuthServiceError,
+  refreshAccessToken,
+  type AccessToken,
+} from "@/lib/auth/auth-service"
+import {
+  ACCESS_COOKIE,
+  clearSessionCookies,
+  SESSION_COOKIE,
+  setAccessCookie,
+} from "@/lib/auth/cookies"
+import { authUnavailable, unauthenticated } from "@/lib/http/problem"
 import { isPublicApiRoute } from "@/lib/http/public-routes"
-import { unauthenticated } from "@/lib/http/problem"
 
-async function logAuthEvent(
-  request: NextRequest,
-  action: "login" | "auto_login" | "logout",
-) {
-  const session = await auth0.getSession(request)
-  const sub = session?.user?.sub
-  if (!sub) return
-  const userId = await getUserIdByAuth0Id(sub)
-  if (!userId) return
-  const accountId = await getDefaultAccountId(userId)
-  await logAudit({
-    userId,
-    accountId,
-    action,
-    ipAddress: getClientIp(request),
-  })
+/** Pages open to everyone. Each sends a logged-in user on to the app itself. */
+const PUBLIC_PAGES = new Set(["/", "/login", "/signup"])
+
+/** Refresh this long before expiry, so a short auth-service outage goes unnoticed. */
+const REFRESH_BEFORE_EXPIRY_MS = 5 * 60 * 1000
+
+/** With a token that still works, don't hold the page up for a slow refresh. */
+const EARLY_REFRESH_TIMEOUT_MS = 1500
+
+type SessionState =
+  | { status: "active"; refreshed?: AccessToken }
+  | { status: "none" }
+  /** Can't tell: the access token expired and auth-service didn't answer. */
+  | { status: "unavailable" }
+
+async function resolveSession(request: NextRequest): Promise<SessionState> {
+  const sessionToken = request.cookies.get(SESSION_COOKIE)?.value
+  if (!sessionToken) return { status: "none" }
+
+  const current = await verifyAccessToken(request.cookies.get(ACCESS_COOKIE)?.value)
+  if (current && current.expiresAt - Date.now() > REFRESH_BEFORE_EXPIRY_MS) {
+    return { status: "active" }
+  }
+
+  try {
+    const refreshed = await refreshAccessToken(
+      sessionToken,
+      current ? EARLY_REFRESH_TIMEOUT_MS : undefined,
+    )
+    await verifyNewAccessToken(refreshed.accessToken)
+    return { status: "active", refreshed }
+  } catch (err) {
+    // Only a 401 means the session is over. Anything else is a fault on our side
+    // and must not log the user out.
+    if (err instanceof AuthServiceError && err.status === 401) return { status: "none" }
+    console.error("[proxy] session refresh failed:", err)
+    return { status: current ? "active" : "unavailable" }
+  }
 }
 
-export async function proxy(request: NextRequest, event: NextFetchEvent) {
-  // Log logout BEFORE middleware clears the session. waitUntil keeps the
-  // function alive for the background write without blocking the response.
-  if (request.nextUrl.pathname === "/auth/logout") {
-    event.waitUntil(logAuthEvent(request, "logout"))
+function respond(request: NextRequest, status: SessionState["status"]): NextResponse {
+  const { pathname } = request.nextUrl
+  if (status === "active" || PUBLIC_PAGES.has(pathname)) {
+    // Forward the headers explicitly, so the page sees the updated cookies.
+    return NextResponse.next({ request: { headers: request.headers } })
   }
 
-  const authRes = await auth0.middleware(request)
-
-  // Log login/auto_login on the first request after a successful callback.
-  // onCallback sets sm_pending_login; this is the first request where we
-  // have both the NextRequest (for IP) and the freshly saved session.
-  const pendingLogin = request.cookies.get("sm_pending_login")?.value
-  if (pendingLogin === "login" || pendingLogin === "auto_login") {
-    event.waitUntil(logAuthEvent(request, pendingLogin))
-    authRes.cookies.delete("sm_pending_login")
+  // An API path answers with problem+json; only a page navigation redirects. A
+  // redirect would hand the client a 200 text/html that it then tries to parse
+  // as JSON. Identical body to the route wrappers' unauthenticated(), so
+  // apiRequest cannot tell the two apart.
+  if (pathname.startsWith("/api/")) {
+    return status === "unavailable" ? authUnavailable() : unauthenticated()
   }
+  return NextResponse.redirect(new URL("/", request.url))
+}
 
-  // Let Auth0 SDK handle /auth/* routes
-  if (request.nextUrl.pathname.startsWith("/auth")) {
-    return authRes
-  }
+export async function proxy(request: NextRequest) {
+  // Routes that need no session. The list lives in lib/http/public-routes so this
+  // gate and check-route-auth.mjs read the same array and cannot drift. Exact
+  // paths only: a prefix would exempt every future route in that subtree from
+  // both, so the next one would ship publicly reachable without anyone making an
+  // auth decision about it.
+  if (isPublicApiRoute(request.nextUrl.pathname)) return NextResponse.next()
 
-  // Allow the public landing page (marketing + auth CTAs) without session
-  if (request.nextUrl.pathname === "/") {
-    return authRes
-  }
+  const session = await resolveSession(request)
+  const refreshed = session.status === "active" ? session.refreshed : undefined
+  const hasStaleCookies =
+    session.status === "none" &&
+    (request.cookies.has(SESSION_COOKIE) || request.cookies.has(ACCESS_COOKIE))
 
-  // Allow the routes that carry their own authentication — the health probe,
-  // the QStash-scheduled jobs and the Stripe webhook. The list
-  // lives in lib/http/public-routes so this gate and check-route-auth.mjs read
-  // the same array and cannot drift.
-  //
-  // This used to allow the whole "/api/jobs/" prefix. Exact paths only now: a
-  // prefix exempts every future route in that subtree from both this gate and
-  // the guard script, so the next job endpoint would ship publicly reachable
-  // without anyone making an auth decision about it.
-  if (isPublicApiRoute(request.nextUrl.pathname)) {
-    return authRes
-  }
+  // Change the request's cookies for the page about to render, and the
+  // response's cookies for the browser.
+  if (refreshed) request.cookies.set(ACCESS_COOKIE, refreshed.accessToken)
+  if (hasStaleCookies) request.cookies.delete([SESSION_COOKIE, ACCESS_COOKIE])
 
-  // Protect all other routes
-  const session = await auth0.getSession(request)
-
-  if (!session) {
-    // An API path answers 401 problem+json; only a page navigation redirects.
-    // A 302 to the landing page turned every expired-session XHR into a
-    // 200 text/html the client then tried to parse as JSON — a silent failure
-    // at best, and on the chat stream it rendered the landing page's markup
-    // into the assistant bubble. Identical body to the route wrappers'
-    // unauthenticated(), so apiRequest cannot tell the two apart.
-    if (request.nextUrl.pathname.startsWith("/api/")) {
-      return unauthenticated()
-    }
-
-    const { origin } = new URL(request.url)
-    return NextResponse.redirect(`${origin}/`)
-  }
-
-  return authRes
+  const response = respond(request, session.status)
+  if (refreshed) setAccessCookie(response, refreshed)
+  if (hasStaleCookies) clearSessionCookies(response)
+  return response
 }
 
 export const config = {

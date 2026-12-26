@@ -12,8 +12,8 @@ import { revalidateShellUser } from "@/services/shell-user-service"
  * withUser, not withAccount: identity has nothing to do with the brokerage
  * account, so renaming yourself must not provision one as a side effect.
  *
- * Only fullName is writable. email comes from Auth0 and is UNIQUE here, so
- * changing it is an identity-provider operation, not a settings edit. There is
+ * Only fullName is writable. email is the login in auth-service and is UNIQUE
+ * here, so changing it belongs there and is not a settings edit. There is
  * no GET: the settings page renders the row server-side through
  * services/settings/basic-information-page-data.ts.
  */

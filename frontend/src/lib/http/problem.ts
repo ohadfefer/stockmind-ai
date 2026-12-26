@@ -95,9 +95,27 @@ export function payloadTooLarge(limit: number): NextResponse {
   )
 }
 
+/** The body isn't in a format this endpoint accepts. */
+export function unsupportedMediaType(detail: string): NextResponse {
+  return problem(415, "unsupported_media_type", "Unsupported media type", detail)
+}
+
 /** Upstream (Finnhub, xAI, Stripe) failed or returned something unusable. */
 export function badGateway(detail: string): NextResponse {
   return problem(502, "upstream_failed", "Upstream request failed", detail)
+}
+
+/**
+ * auth-service didn't answer, so nobody can say whether the caller is logged in.
+ * Not a 401: the client reacts to that by sending the user to the login page.
+ */
+export function authUnavailable(): NextResponse {
+  return problem(
+    503,
+    "auth_unavailable",
+    "Login service unavailable",
+    "We can't reach the login service right now. Try again in a moment.",
+  )
 }
 
 /** Anything unhandled. The cause is logged server-side, never returned. */

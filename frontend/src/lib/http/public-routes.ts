@@ -1,5 +1,5 @@
 /**
- * API paths reachable without an Auth0 session.
+ * API paths reachable without a session.
  *
  * Single source of truth for two consumers:
  *   - `src/proxy.ts`, which allowlists them before the session gate
@@ -7,8 +7,8 @@
  *     handler wraps itself in withAuth/withUser/withAccount
  *
  * Keeping one array means the allowlist and the guard can't drift apart.
- * Every entry here carries its own authentication — a signature or a shared
- * secret verified inside the handler. Adding a path to this list without one
+ * Every entry here carries its own authentication — a signature, a shared
+ * secret or the user's password, verified inside the handler. Adding a path to this list without one
  * publishes it to the internet.
  *
  * Exact paths only, deliberately. A prefix like "/api/jobs/" would exempt every
@@ -26,6 +26,11 @@ export const PUBLIC_API_ROUTES = [
   "/api/alerts/check-earnings",
   // Stripe webhook — Stripe signature verified in the handler.
   "/api/stripe/webhook",
+  // Log in and log out — logging in checks the password through auth-service,
+  // and logging out acts only on the caller's own session cookie.
+  "/api/session",
+  // Sign up — open to anyone by design, rate limited by auth-service.
+  "/api/registrations",
 ] as const
 
 export function isPublicApiRoute(pathname: string): boolean {

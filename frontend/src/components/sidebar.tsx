@@ -19,6 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react"
+import { logOutAndLeave } from "@/components/auth/log-out"
 import { cn } from "@/lib/utils"
 import {
   DropdownMenu,
@@ -51,7 +52,6 @@ const secondaryNavItems = [
 
 export interface SidebarUserProps {
   userName?: string
-  userImage?: string
   userPlan?: "free" | "pro"
 }
 
@@ -121,7 +121,6 @@ export function MobileSidebar(props: SidebarUserProps) {
 
 function SidebarBody({
   userName,
-  userImage,
   userPlan,
   onNavigate,
   collapsed = false,
@@ -135,6 +134,11 @@ function SidebarBody({
   const displayName = userName ?? "User"
   const planLabel =
     userPlan === "pro" ? "Pro plan" : userPlan === "free" ? "Free plan" : null
+
+  function handleLogOut() {
+    onNavigate?.()
+    void logOutAndLeave()
+  }
 
   return (
     <>
@@ -212,17 +216,9 @@ function SidebarBody({
               collapsed ? "justify-center px-0" : "gap-3 px-3",
             )}
           >
-            {userImage ? (
-              <img
-                src={userImage}
-                alt={displayName}
-                className="size-7 shrink-0 rounded-full object-cover"
-              />
-            ) : (
-              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">
-                {getInitials(displayName)}
-              </div>
-            )}
+            <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">
+              {getInitials(displayName)}
+            </div>
             {!collapsed && (
               <div className="flex min-w-0 flex-1 flex-col items-start leading-tight">
                 <span className="w-full truncate">{displayName}</span>
@@ -256,15 +252,9 @@ function SidebarBody({
               </Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <a
-                href="/auth/logout"
-                onClick={onNavigate}
-                className="cursor-pointer"
-              >
-                <LogOut className="size-4" />
-                Log out
-              </a>
+            <DropdownMenuItem onSelect={handleLogOut} className="cursor-pointer">
+              <LogOut className="size-4" />
+              Log out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

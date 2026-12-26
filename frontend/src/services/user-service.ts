@@ -1,10 +1,10 @@
+import { NeonDbError } from "@neondatabase/serverless"
 import { getDb } from "@/lib/db"
 
 export interface InsertUserParams {
   auth0Id: string
   email: string
   fullName: string
-  imageUrl: string | null
 }
 
 /** The identity fields Settings > Basic Information reads and writes. */
@@ -25,17 +25,29 @@ export function parseFullName(value: unknown): { fullName: string } | { error: s
   return { fullName }
 }
 
+/** The email already belongs to a users row with a different login. */
+export class EmailTakenError extends Error {}
+
+/**
+ * Never links an existing row by email: nobody proves they own the address at
+ * signup, so matching on it would hand over the account of whoever had it first.
+ */
 export async function insertUser(
   params: InsertUserParams,
 ): Promise<{ userId: number; wasCreated: boolean }> {
   const sql = getDb()
   const rows = await sql`
-    INSERT INTO users (auth0_id, email, full_name, image_url)
-    VALUES (${params.auth0Id}, ${params.email}, ${params.fullName}, ${params.imageUrl})
-    ON CONFLICT (auth0_id) DO UPDATE
+    INSERT INTO users (auth_id, email, full_name)
+    VALUES (${params.auth0Id}, ${params.email}, ${params.fullName})
+    ON CONFLICT (auth_id) DO UPDATE
     SET full_name = ${params.fullName}, updated_at = NOW()
     RETURNING id, (xmax = 0) AS was_created
-  `
+  `.catch((err) => {
+    if (err instanceof NeonDbError && err.constraint === "users_email_key") {
+      throw new EmailTakenError()
+    }
+    throw err
+  })
   return {
     userId: rows[0].id as number,
     wasCreated: rows[0].was_created as boolean,
@@ -45,13 +57,13 @@ export async function insertUser(
 /**
  * Best-effort lookup: a query failure is indistinguishable from a missing row,
  * both returning null. Only use this where null genuinely means "skip" — e.g.
- * proxy.ts's audit logging, which must never break a request. Anything that
+ * audit logging, which must never break a request. Anything that
  * turns null into a user-visible status wants findUserIdByAuth0Id instead.
  */
 export async function getUserIdByAuth0Id(auth0Id: string): Promise<number | null> {
   const sql = getDb()
   try {
-    const rows = await sql`SELECT id FROM users WHERE auth0_id = ${auth0Id}`
+    const rows = await sql`SELECT id FROM users WHERE auth_id = ${auth0Id}`
     return rows[0]?.id ?? null
   } catch {
     return null
@@ -66,7 +78,7 @@ export async function getUserIdByAuth0Id(auth0Id: string): Promise<number | null
  */
 export async function findUserIdByAuth0Id(auth0Id: string): Promise<number | null> {
   const sql = getDb()
-  const rows = await sql`SELECT id FROM users WHERE auth0_id = ${auth0Id}`
+  const rows = await sql`SELECT id FROM users WHERE auth_id = ${auth0Id}`
   return rows[0]?.id ?? null
 }
 
@@ -75,7 +87,7 @@ export async function getStripeCustomerIdByAuth0Id(
 ): Promise<string | null> {
   const sql = getDb()
   const rows = await sql`
-    SELECT stripe_customer_id FROM users WHERE auth0_id = ${auth0Id}
+    SELECT stripe_customer_id FROM users WHERE auth_id = ${auth0Id}
   `
   return (rows[0]?.stripe_customer_id as string | null) ?? null
 }
@@ -89,7 +101,7 @@ function toUserDetails(row: Record<string, unknown> | undefined): UserDetails | 
 }
 
 /**
- * Keyed on auth0_id rather than the numeric id: both columns live on the row
+ * Keyed on auth_id rather than the numeric id: both columns live on the row
  * the session already identifies, so looking the id up first would be a second
  * HTTP round-trip to Neon for nothing.
  */
@@ -98,15 +110,15 @@ export async function getUserDetailsByAuth0Id(
 ): Promise<UserDetails | null> {
   const sql = getDb()
   const rows = await sql`
-    SELECT full_name, email FROM users WHERE auth0_id = ${auth0Id}
+    SELECT full_name, email FROM users WHERE auth_id = ${auth0Id}
   `
   return toUserDetails(rows[0])
 }
 
 /**
- * Only full_name is writable here. email is the Auth0 identity the session is
- * keyed on and carries a UNIQUE constraint, so changing it belongs to the
- * identity provider, not a settings form.
+ * Only full_name is writable here. email is the identity the session is
+ * keyed on and carries a UNIQUE constraint, so changing it belongs to
+ * auth-service, not a settings form.
  */
 export async function updateUserFullName(
   userId: number,

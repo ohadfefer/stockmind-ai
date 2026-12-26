@@ -175,7 +175,7 @@ export async function hasActiveSubscriptionForAuth0Id(
     SELECT 1
     FROM subscriptions s
     JOIN users u ON u.id = s.user_id
-    WHERE u.auth0_id = ${auth0Id}
+    WHERE u.auth_id = ${auth0Id}
       AND s.status IN ('active', 'trialing', 'past_due')
     LIMIT 1
   `
@@ -217,7 +217,7 @@ export interface UserSubscriptionView {
 }
 
 // Returns the user's plan plus the active subscription's billing details in
-// a single query keyed by auth0_id. `plan` comes from users.subscription_plan
+// a single query keyed by auth_id. `plan` comes from users.subscription_plan
 // (the denormalized hot-path field); the LEFT JOIN supplies row-level details
 // for Pro users and yields nulls for free users. The partial unique index
 // idx_subscriptions_user_active guarantees at most one matching row per user.
@@ -247,7 +247,7 @@ export async function getSubscriptionForAuth0Id(
         LEFT JOIN subscriptions s
           ON s.user_id = u.id
          AND s.status IN ('active', 'trialing', 'past_due')
-        WHERE u.auth0_id = ${auth0Id}
+        WHERE u.auth_id = ${auth0Id}
         LIMIT 1
       `
       const row = rows[0]
@@ -274,13 +274,13 @@ export async function getSubscriptionForAuth0Id(
 }
 
 // Plan changes in the webhook only have a userId in scope. Resolve the
-// auth0_id and revalidate the corresponding cache tag so the next read
+// auth_id and revalidate the corresponding cache tag so the next read
 // re-runs the query against the freshly-written row.
 export async function revalidateSubscriptionByUserId(
   userId: number,
 ): Promise<void> {
   const sql = getDb()
-  const rows = await sql`SELECT auth0_id FROM users WHERE id = ${userId}`
-  const auth0Id = rows[0]?.auth0_id as string | undefined
+  const rows = await sql`SELECT auth_id FROM users WHERE id = ${userId}`
+  const auth0Id = rows[0]?.auth_id as string | undefined
   if (auth0Id) revalidateSubscription(auth0Id)
 }

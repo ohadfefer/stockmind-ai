@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation"
-import { auth0 } from "@/lib/auth0"
+import { getSession } from "@/lib/auth/session"
 import { getUserDetailsByAuth0Id, type UserDetails } from "@/services/user-service"
 
 export interface BasicInformationPageData {
@@ -30,8 +30,8 @@ async function loadDetails(auth0Id: string): Promise<UserDetails> {
  * Neon answers. Same shape as loadStrategyPageData.
  */
 export async function loadBasicInformationPageData(): Promise<BasicInformationPageData> {
-  const session = await auth0.getSession()
-  if (!session) redirect("/auth/login")
+  const session = await getSession()
+  if (!session) redirect("/login")
 
   const detailsPromise = loadDetails(session.user.sub).catch(
     logAndRethrow("basic information details failed"),
