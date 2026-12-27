@@ -38,7 +38,7 @@ auth:
 
 ---
 # Local secrets, in two places because IntelliJ runs from the repo root and ./mvnw from
-# this folder. In production neither file exists: Fly sets real environment variables.
+# this folder. A deployment has neither file and sets real environment variables.
 # Tests don't read them, so a test can never reach the real database.
 spring:
   config:

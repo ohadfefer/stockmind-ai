@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { defineConfig, devices } from "@playwright/test"
+import { AUTH_SERVICE_HEALTH_URL, createAuthEnv } from "./e2e/auth-service"
 import { AUTH_FILE } from "./e2e/auth-state"
 
 // Playwright doesn't read .env files, so load .env.local when it exists. A
@@ -47,8 +48,15 @@ if (
   )
 }
 
-// Must match APP_BASE_URL: Auth0's redirect_uri is built from it, so a login
-// started on any other host fails with "state parameter is invalid".
+// auth-service connects to the same e2e branch, as its own limited role.
+const authDbPassword = process.env.E2E_AUTH_DB_PASSWORD
+if (!authDbPassword) {
+  throw new Error(
+    "E2E_AUTH_DB_PASSWORD is not set. Add the password of the e2e branch's auth_service role to .env.local, or to the environment in CI.",
+  )
+}
+const authEnv = createAuthEnv(e2eDatabaseUrl, authDbPassword)
+
 const baseURL = "http://localhost:3000"
 
 export default defineConfig({
@@ -67,10 +75,9 @@ export default defineConfig({
   },
   projects: [
     // Logs in once per run and saves the session for every test after it.
-    // Never traced: a trace records what was typed. (The HTML report records
-    // typed text too, in step titles, so auth.setup.ts doesn't fill() the
-    // password.) A screenshot is safe (the password field shows dots) and
-    // shows where a failed login got stuck.
+    // Never traced: a trace records what was typed. (log-in.ts keeps the
+    // password out of the HTML report.) A screenshot is safe and shows where a
+    // failed login got stuck.
     {
       name: "setup",
       testMatch: /auth\.setup\.ts/,
@@ -86,14 +93,32 @@ export default defineConfig({
       dependencies: ["setup"],
     },
   ],
-  webServer: {
-    command: "npm run dev",
-    url: `${baseURL}/api/health`,
-    // Never reuse a running dev server: it talks to production. If one is up
-    // on :3000, Playwright stops with "is already used" instead.
-    reuseExistingServer: false,
-    // A variable set on the process beats .env.local in Next.js, so this
-    // server, and only this one, talks to the e2e branch.
-    env: { DATABASE_URL: e2eDatabaseUrl },
-  },
+  // Never reuse a running server of either kind: it talks to another database.
+  // If one is up on :3000 or :8081, Playwright stops with "is already used"
+  // instead. A variable set on the process beats .env.local, so these two
+  // servers, and only these, talk to the e2e branch.
+  webServer: [
+    {
+      name: "auth-service",
+      command: "./mvnw -q spring-boot:run",
+      cwd: path.join(__dirname, "../auth-service"),
+      url: AUTH_SERVICE_HEALTH_URL,
+      reuseExistingServer: false,
+      // The first run in CI downloads the service's dependencies.
+      timeout: 180_000,
+      // Spring reports a failed start on stdout, which Playwright hides by default.
+      stdout: "pipe",
+      env: authEnv.authService,
+    },
+    {
+      name: "app",
+      // Start without the build cache of an earlier run, as CI does. With a
+      // reused one, /login has reloaded itself endlessly. Only generated files:
+      // the next `npm run dev` rebuilds them.
+      command: "rm -rf .next/dev && npm run dev",
+      url: `${baseURL}/api/health`,
+      reuseExistingServer: false,
+      env: { DATABASE_URL: e2eDatabaseUrl, ...authEnv.app },
+    },
+  ],
 })

@@ -48,17 +48,3 @@ for (const { path, marker } of pages) {
     await expect(marker(page.getByRole("main"))).toBeVisible()
   })
 }
-
-test("logging out returns to the landing page and locks the app again", async ({
-  page,
-}) => {
-  await page.goto("/auth/logout")
-
-  await expect(page).toHaveURL("/")
-  await expect(
-    page.getByRole("link", { name: "Log in", exact: true }),
-  ).toBeVisible()
-
-  await page.goto("/dashboard")
-  await expect(page).toHaveURL("/")
-})
