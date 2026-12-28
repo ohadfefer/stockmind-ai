@@ -4,6 +4,8 @@ An AI-powered stock research and analysis dashboard built on top of a simulated 
 
 > Repository: [ohadfefer/stockmind-ai](https://github.com/ohadfefer/stockmind-ai)
 
+> **You are on the `auth-service` branch, a showcase that is never merged.** It replaces Auth0 with a self-built Spring Boot service in [`auth-service/`](./auth-service). The live site, [getstockmind.com](https://getstockmind.com), is deployed from [`master`](https://github.com/ohadfefer/stockmind-ai/tree/master) and uses Auth0. Everything here runs locally and in CI. Start with [Auth service](#auth-service).
+
 ---
 
 ## Features
@@ -16,7 +18,7 @@ An AI-powered stock research and analysis dashboard built on top of a simulated 
 - **Missed-alerts inbox** — triggered alerts the user hasn't seen yet, surfaced in a bell dropdown and dismissed on read.
 - **News feed** — general market news and per-symbol company news.
 - **Account area** — balance, transfer history, and position history snapshots.
-- **Auth** — Auth0 login/signup with an onboarding step that captures the user's full name.
+- **Auth** — email and password login/signup backed by the project's own Spring Security service, with an onboarding step that captures the user's full name.
 - **Pro subscriptions** — Stripe-powered Checkout for upgrading to StockMind Pro, with a first-party billing page (card on file, invoice history, cancel at period end); webhook-synced subscription state mirrored into Postgres.
 - **Installable PWA** — works as a Progressive Web App: installable to the home screen / desktop and launchable full-screen, with Web Push delivered through a service worker.
 
@@ -28,7 +30,6 @@ An AI-powered stock research and analysis dashboard built on top of a simulated 
 flowchart LR
     user["Browser / installed PWA"]
     cf["Cloudflare<br/>registrar + DNS"]
-    auth0["Auth0<br/>login"]
     gha["GitHub Actions<br/>e2e on PRs"]
 
     subgraph vercel["Vercel"]
@@ -36,6 +37,7 @@ flowchart LR
         app["Next.js 16 app<br/>Fluid compute functions, iad1"]
     end
 
+    auth["auth-service<br/>Spring Boot, not hosted"]
     neon[("Neon Postgres<br/>us-east-1")]
     redis[("Upstash Redis<br/>market-data cache")]
     market["Finnhub + FMP<br/>quotes, news, indices"]
@@ -46,8 +48,9 @@ flowchart LR
 
     user -.->|DNS lookup| cf
     user -->|HTTPS| edge --> app
-    user -.->|OAuth login| auth0
     gha -.->|gates master| app
+    app -->|service key| auth
+    auth -->|SQL, schema auth| neon
     app -->|SQL| neon
     app -->|fail-open cache| redis
     app --> market
@@ -58,12 +61,15 @@ flowchart LR
     app -->|VAPID| push -->|price alerts| user
 ```
 
+The diagram shows production with one difference: `auth-service` stands where Auth0 is. It isn't hosted, so on this branch it and the app run side by side on one machine.
+
 Cloudflare only answers DNS: the records are DNS-only, so traffic goes straight to Vercel's edge. Stripe and QStash reach the app through the same public URL as browsers. From June to November 2026 the app ran on AWS ECS Fargate instead; that setup is documented under [Previous deployment: AWS](#previous-deployment-aws-ecs-fargate).
 
 ---
 
 ## Engineering Highlights
 
+- **Self-built authentication (this branch).** A Spring Security service owns passwords, sessions and token signing. The app verifies short-lived JWTs without a network call, sessions live in the database so they can be revoked, and the service's database role can touch only the `auth` schema. → [Auth service](#auth-service)
 - **Atomic trade settlement.** Filling an order claims it, writes the execution and the cash-ledger entry, and updates the position in one SERIALIZABLE Postgres transaction, retried on serialization failures and deadlocks. → [Orders](#orders)
 - **Append-only, idempotent cash ledger.** Balances are never updated in place, and a partial unique index means a retried request can't record the same cash movement twice. → [Database](#database)
 - **Fail-open shared cache.** Market data is cached in Upstash Redis and shared by every function instance. A Redis command gets 2 s at most, a failure bypasses Redis for 15 s, and concurrent requests for the same symbol share one fetch. With Redis down, every page still renders. → [Caching](#caching)
@@ -84,7 +90,7 @@ Cloudflare only answers DNS: the records are DNS-only, so traffic goes straight 
 
 **Backend & Data**
 - [Neon Serverless Postgres](https://neon.tech) via `@neondatabase/serverless`
-- [Auth0](https://auth0.com) via `@auth0/nextjs-auth0` v4
+- [Spring Boot 4](https://spring.io/projects/spring-boot) with Spring Security 7 on Java 25 for authentication (`auth-service/`); [jose](https://github.com/panva/jose) verifies its tokens in the app
 - [Stripe](https://stripe.com) for subscription billing — Checkout and webhooks (`stripe` Node SDK)
 - [Finnhub](https://finnhub.io) for live quotes, profiles, news, and market status
 - [FMP](https://financialmodelingprep.com) (free plan) for the dashboard's market-index bar
@@ -109,6 +115,7 @@ Cloudflare only answers DNS: the records are DNS-only, so traffic goes straight 
 
 **Tooling**
 - ESLint (`eslint-config-next`)
+- [Playwright](https://playwright.dev) for end-to-end tests; JUnit and [Testcontainers](https://testcontainers.com) for `auth-service`
 - `shadcn` CLI for component scaffolding
 
 ---
@@ -117,9 +124,10 @@ Cloudflare only answers DNS: the records are DNS-only, so traffic goes straight 
 
 - **Node.js** — a version compatible with Next.js 16 (Node 20+ recommended)
 - **npm** (the repo uses `package-lock.json`)
+- **JDK 25** for `auth-service` (Maven comes with its wrapper)
 - **Git**
+- [Docker](https://www.docker.com), only for `auth-service`'s own tests and its image
 - Accounts / credentials for:
-  - Auth0 tenant (with a Regular Web Application configured)
   - Neon Postgres project
   - Finnhub API key
   - [xAI](https://x.ai) API key (powers the Grok-based AI assistant and portfolio review)
@@ -127,36 +135,47 @@ Cloudflare only answers DNS: the records are DNS-only, so traffic goes straight 
   - Upstash Redis database (the free tier is plenty) for the market-data cache — optional: without it the app falls back to calling Finnhub on every render
   - VAPID key pair for Web Push (generate with `npx web-push generate-vapid-keys`)
   - Stripe account (test mode is sufficient for local dev) and the [Stripe CLI](https://stripe.com/docs/stripe-cli) for forwarding webhooks to localhost
-  - For deployment: a [Vercel](https://vercel.com) account — optional for local dev. ([Docker](https://www.docker.com) builds the image from the archived AWS setup.)
+  - For deployment: a [Vercel](https://vercel.com) account — optional for local dev
 
 ---
 
 ## Getting Started
 
 ```bash
-# 1. Clone
-git clone https://github.com/ohadfefer/stockmind-ai.git
+# 1. Clone this branch
+git clone -b auth-service https://github.com/ohadfefer/stockmind-ai.git
 cd stockmind-ai
 
-# 2. Install dependencies (all app code lives under frontend/)
-cd frontend
-npm install
-
-# 3. Configure environment
-#    Create frontend/.env.local and fill in the variables listed below.
-#    This file is gitignored — never commit it.
-
-# 4. Run database migrations against your Neon database
-#    Apply each file in /migrations in order (001 → 028; 009 does not exist).
+# 2. Run the database migrations against your Neon database
+#    Apply each file in /migrations in order (001 → 030; 009 does not exist).
 #    They are plain SQL — run them via psql, the Neon SQL editor,
 #    or any Postgres client.
+#    029 creates the auth_service role without a password. Give it one by hand:
+#      ALTER ROLE auth_service PASSWORD '...';
 
-# 5. Start the dev server
+# 3. Create the keys the two services share
+java auth-service/scripts/GenerateKeys.java   # the key pair that signs access tokens
+openssl rand -hex 32                          # AUTH_SERVICE_KEY, the same in both files
+
+# 4. Configure both services. The files are gitignored — never commit them.
+cp auth-service/.env.example auth-service/.env.local   # then fill it in
+#    Create frontend/.env.local and fill in the variables listed below.
+
+# 5. Start auth-service
+cd auth-service
+./mvnw spring-boot:run
+# → http://localhost:8081
+
+# 6. In a second terminal, start the app
+cd frontend
+npm install
 npm run dev
 # → http://localhost:3000
 ```
 
-On first login you'll be routed through `/onboarding` to capture your name and investing profile, which calls `POST /api/onboarding` and inserts rows into `users` and `user_profiles` plus a default brokerage account. If that account creation fails it is not fatal — every read path provisions one lazily.
+Sign up at `/signup` to get a user. The landing page's demo button needs the demo account first: run `npm run seed:demo`, then [give it a login](./auth-service/README.md#logins-by-hand).
+
+After signing up you'll be routed through `/onboarding` to capture your name and investing profile, which calls `POST /api/onboarding` and inserts rows into `users` and `user_profiles` plus a default brokerage account. If that account creation fails it is not fatal — every read path provisions one lazily.
 
 ---
 
@@ -168,17 +187,22 @@ stockmind-ai/
 ├── .github/
 │   └── workflows/
 │       ├── deploy.yml        # Archived AWS pipeline (manual-only) — ARM64 image → ECR → ECS
-│       └── e2e.yml           # Playwright e2e suite on every pull request into master
+│       └── e2e.yml           # Playwright e2e suite on every push to this branch
+├── auth-service/             # Spring Boot service: passwords, sessions, token signing
+│   ├── README.md             # Its API, design and configuration
+│   ├── Dockerfile            # Multi-stage build → JRE image, non-root
+│   ├── scripts/GenerateKeys.java  # Prints a signing key pair for the env files
+│   └── src/                  # com.getstockmind.auth — account/, session/, user/, security/, config/, web/
 ├── migrations/               # Plain .sql files — schema of record (run manually)
-│   ├── 001_create_users.sql  # …through 028, applied in filename order.
+│   ├── 001_create_users.sql  # …through 030, applied in filename order.
 │   └── ...                   # 009 does not exist; the gap is historical.
-└── frontend/                 # Next.js app — all code lives here
+└── frontend/                 # Next.js app — everything but authentication lives here
     ├── Dockerfile            # Multi-stage build → Next.js standalone image (ARM64, non-root) — from the AWS setup
     ├── .dockerignore         # Keeps secrets (.env*) and build artifacts out of the image
     ├── next.config.ts        # standalone output (for Docker) + baseline security headers
     ├── vercel.json           # Pins functions to iad1, beside Neon; no crons — QStash drives the jobs
-    ├── playwright.config.ts  # E2E config — own dev server on the e2e Neon branch, production guard
-    ├── e2e/                  # Playwright tests — Auth0 login setup + one spec per flow
+    ├── playwright.config.ts  # E2E config — own auth-service + dev server on the e2e Neon branch, production guard
+    ├── e2e/                  # Playwright tests — login setup + one spec per flow
     ├── scripts/
     │   ├── check-route-auth.mjs  # prebuild gate — every API method must use an auth wrapper
     │   └── seed-demo.ts          # Reseeds the shared demo account
@@ -186,9 +210,9 @@ stockmind-ai/
     │   ├── sw.js             # Service worker for Web Push
     │   └── ...               # Icons, placeholder assets
     └── src/
-        ├── proxy.ts          # Next.js 16 proxy — Auth0 middleware + route protection
+        ├── proxy.ts          # Next.js 16 proxy — session refresh + route protection
         ├── app/
-        │   ├── layout.tsx    # Root layout (Auth0Provider, Vercel Analytics)
+        │   ├── layout.tsx    # Root layout (service-worker registration, Vercel Analytics)
         │   ├── page.tsx      # Public landing at / — redirects logged-in users to /dashboard
         │   ├── manifest.ts   # PWA manifest, served at /manifest.webmanifest
         │   ├── globals.css
@@ -225,7 +249,8 @@ stockmind-ai/
         │   ├── stripe/       # stripe-service, webhook-service, subscription-service, billing-service, cancellation-service
         │   └── ...           # user, account, order, execution, transfer, stock, watchlist, push-subscription, notification
         ├── hooks/            # Custom React hooks (use-mobile, use-notifications, use-toast)
-        ├── lib/              # auth0, db (Neon), redis (Upstash), finnhub, fmp, format, symbol, push-endpoint, utils
+        ├── lib/              # db (Neon), redis (Upstash), finnhub, fmp, format, symbol, push-endpoint, utils
+        │   ├── auth/         # auth-service client, JWT check, cookies, getSession
         │   └── http/         # problem.ts (RFC 9457), with-auth.ts, public-routes.ts, read-json-body.ts
         ├── types/            # Ambient type declarations
         └── styles/           # Additional global styles
@@ -265,7 +290,7 @@ npm run test:e2e:ui  # Same, in Playwright's interactive runner
 
 ## Testing
 
-End-to-end tests live in `frontend/e2e/` and run with [Playwright](https://playwright.dev) in Chromium. They log in through the real Auth0 tenant as a dedicated test user and run against a separate Neon branch, so they never write to the production database.
+End-to-end tests live in `frontend/e2e/` and run with [Playwright](https://playwright.dev) in Chromium. They log in through the `/login` page as a dedicated test user, with a real `auth-service` behind it, and run against a separate Neon branch, so they never write to the production database.
 
 ```bash
 npm run test:e2e             # Run the suite headless
@@ -273,18 +298,23 @@ npm run test:e2e:ui          # Interactive runner
 npx playwright show-report   # Open the HTML report of the last run
 ```
 
+`auth-service` has its own tests: `./mvnw verify` in `auth-service/` runs them against a throwaway Postgres in Docker, connected as the service's limited role. Signup is covered there and not in Playwright, because `auth_service` can't delete users and every run would leave one behind.
+
 ### One-time setup
 
 1. `npx playwright install chromium` — downloads the browser.
 2. Sign up a dedicated test user through the app against the production database and finish onboarding, so its `users` row is in production when the `e2e` branch copies it. Put its credentials in `.env.local` as `E2E_EMAIL` and `E2E_PASSWORD`.
 3. In the Neon console, create a child branch of production named `e2e`. A child branch, not an empty one, so it starts with production's schema and the test user. If the branch already exists, reset it from its parent after step 2 instead. Either way the branch now holds a copy of every user's data, which the tests don't need and the e2e credentials shouldn't reach: on the `e2e` branch, run `DELETE FROM users WHERE id <> <test user's id>`. Every table cascades from `users`, so that leaves only the test user's rows.
 4. On the `e2e` branch, add a role named `e2e_runner` (Neon console → select the `e2e` branch → Roles → Add role). Put the branch's pooled connection string **for that role** in `.env.local` as `E2E_DATABASE_URL`. Don't use the default `neondb_owner`: a branch copies its parent's roles with their passwords, so that string would log in to production too. `e2e_runner` exists only on this branch.
+5. Apply `029` and `030` to the `e2e` branch, give its `auth_service` role a password (`ALTER ROLE auth_service PASSWORD '...'`), and put that password in `.env.local` as `E2E_AUTH_DB_PASSWORD`.
+6. Create the test user's login on the `e2e` branch with the SQL under [Logins by hand](./auth-service/README.md#logins-by-hand), using `E2E_EMAIL` and `E2E_PASSWORD`. The branch's copy of production has the user but no login: production's passwords are in Auth0.
 
 ### How a run works
 
-- `npm run test:e2e` starts its own `next dev` on `:3000` with `DATABASE_URL` set to `E2E_DATABASE_URL`. Stop your own dev server first: Playwright refuses to reuse one, since it talks to production, and Next 16 allows only one `next dev` per folder anyway.
-- `playwright.config.ts` refuses to run if `E2E_DATABASE_URL` is missing, logs in as any role but `e2e_runner`, or points at the same Neon endpoint as `DATABASE_URL`.
-- The `setup` project (`e2e/auth.setup.ts`) logs in once per run through Auth0's hosted page and saves the session to `playwright/.auth/user.json`. Every other test starts from that session, except `logged-out.spec.ts`.
+- `npm run test:e2e` starts its own `auth-service` on `:8081` and its own `next dev` on `:3000`, both on the `e2e` branch. Stop your own two first: Playwright refuses to reuse a running server, since it talks to another database, and Next 16 allows only one `next dev` per folder anyway.
+- `e2e/auth-service.ts` makes a new signing key pair and service key for every run, so CI stores neither. It derives the service's database URL from `E2E_DATABASE_URL`, so the two can't point at different branches.
+- `playwright.config.ts` refuses to run if `E2E_DATABASE_URL` is missing, logs in as any role but `e2e_runner`, or points at the same Neon endpoint as `DATABASE_URL`. It also needs `E2E_AUTH_DB_PASSWORD`.
+- The `setup` project (`e2e/auth.setup.ts`) logs in once per run through `/login` and saves the session to `playwright/.auth/user.json`. Every other test starts from that session, except `logged-out.spec.ts` and `logout.spec.ts`. The second logs in for a session of its own, because logging out ends the session the others share.
 - The data-changing specs (`watchlist`, `trading`, `alerts`, `settings`) each use their own symbol or resource, so they run in parallel, and undo their writes through the API before or after each test. `trading.spec.ts` deposits $10,000 when the test user's cash is under $1,000 (deposits are limited to one per 72 h). `alerts.spec.ts` stubs `PushManager.prototype.subscribe`, because creating an alert first subscribes the browser to push.
 - Not covered: the AI assistant and portfolio review, Stripe checkout, push delivery and the QStash jobs.
 
@@ -292,9 +322,9 @@ npx playwright show-report   # Open the HTML report of the last run
 
 ### In CI
 
-`.github/workflows/e2e.yml` runs the suite on every pull request into `master` and on demand (`workflow_dispatch`). Pull requests from forks are skipped: GitHub gives them no secrets, so they couldn't log in.
+On this branch `.github/workflows/e2e.yml` runs the suite on every push and on demand (`workflow_dispatch`). There is no pull request to run on, since the branch never merges. `master` has its own version, which runs on every pull request and is required for merging.
 
-- Runs queue in one `e2e` concurrency group across all branches, and one in progress is never cancelled. Every run shares the test user and the `e2e` branch, so two at once would undo each other's writes. For the same reason, don't run the suite locally while CI is running it.
+- Runs queue in one `e2e` concurrency group across all branches, and one in progress is never cancelled. Every run shares the test user and the `e2e` branch, `master`'s runs included, so two at once would undo each other's writes. For the same reason, don't run the suite locally while CI is running it.
 - `forbidOnly` fails the run if a `test.only` was committed.
 - No report or trace is uploaded. They hold a live session cookie, and anyone signed in to GitHub can download a public repo's artifacts. A failure is read from the job log.
 - The job gets only what the app needs to serve the pages under test. Redis, xAI, Stripe, FMP, VAPID and QStash stay out: the app runs without them and no spec depends on them. Redis above all, since its token can write the production cache. Without it, each render calls Finnhub directly.
@@ -303,22 +333,22 @@ npx playwright show-report   # Open the HTML report of the last run
 
 | Secret | Value |
 | --- | --- |
-| `E2E_DATABASE_URL` / `E2E_EMAIL` / `E2E_PASSWORD` | Same as in `.env.local` |
-| `AUTH0_DOMAIN` / `AUTH0_CLIENT_ID` / `AUTH0_CLIENT_SECRET` | The Auth0 application whose callbacks allow `http://localhost:3000` (the one `.env.local` uses) |
-| `E2E_AUTH0_SECRET` | A fresh `openssl rand -hex 32`. It only encrypts the run's session cookie, so it must never be production's `AUTH0_SECRET`: that one can forge sessions on the live site |
+| `E2E_DATABASE_URL` / `E2E_AUTH_DB_PASSWORD` / `E2E_EMAIL` / `E2E_PASSWORD` | Same as in `.env.local` |
 | `FINNHUB_API_KEY` | Same as in `.env.local` |
 
 ### Migrations and the e2e branch
 
 Apply each new migration to the `e2e` branch first, run `npm run test:e2e`, then apply it to production. That way the migration is tested before it reaches production.
 
-Don't use "Reset from parent" to bring `e2e` up to date. A reset copies production over the whole branch, roles included, so it deletes `e2e_runner` and `E2E_DATABASE_URL` stops working. Keep the reset for when the branch's data gets into a bad state, then delete the other users' data again (setup step 3), add `e2e_runner` again, update `E2E_DATABASE_URL` with its new password, and re-apply any migration that isn't in production yet.
+`029` and `030` belong to this branch and stop at `e2e`: production keeps Auth0 and never gets them. They only add to the schema, so `master`'s suite still passes on the same `e2e` branch.
+
+Don't use "Reset from parent" to bring `e2e` up to date. A reset copies production over the whole branch, roles included, so it deletes `e2e_runner` and `E2E_DATABASE_URL` stops working. The `auth` schema and the `auth_service` role go with it. Keep the reset for when the branch's data gets into a bad state, then delete the other users' data again (setup step 3), add `e2e_runner` again, update `E2E_DATABASE_URL` with its new password, re-apply any migration that isn't in production yet, and repeat setup steps 5 and 6.
 
 ---
 
 ## Environment Variables
 
-**Local development** reads these from `frontend/.env.local` (gitignored — never commit real secrets). **In production** they are Vercel environment variables, scoped to the Production environment (see [Deployment](#deployment)). The only build-time variable is the public VAPID key; everything else is read at runtime. On AWS the same values lived in SSM Parameter Store — see [Previous deployment: AWS](#previous-deployment-aws-ecs-fargate).
+**Local development** reads these from `frontend/.env.local` (gitignored — never commit real secrets). `auth-service` reads its own `auth-service/.env.local`, described in [its README](./auth-service/README.md#configuration). **In production** they are Vercel environment variables, scoped to the Production environment (see [Deployment](#deployment)), with `master`'s `AUTH0_*` variables in place of the `AUTH_*` ones. The only build-time variable is the public VAPID key; everything else is read at runtime. On AWS the same values lived in SSM Parameter Store — see [Previous deployment: AWS](#previous-deployment-aws-ecs-fargate).
 
 ### Application
 
@@ -326,14 +356,13 @@ Don't use "Reset from parent" to bring `e2e` up to date. A reset copies producti
 | --------------- | --------------------------------------------------------------------------------- |
 | `APP_BASE_URL`  | Base URL of the app — `http://localhost:3000` in dev, `https://getstockmind.com` in production. |
 
-### Auth0
+### Authentication
 
-| Variable              | Description                                            |
-| --------------------- | ------------------------------------------------------ |
-| `AUTH0_DOMAIN`        | Your Auth0 tenant domain (`*.auth0.com`).              |
-| `AUTH0_CLIENT_ID`     | Auth0 application client ID.                           |
-| `AUTH0_CLIENT_SECRET` | Auth0 application client secret.                       |
-| `AUTH0_SECRET`        | Session encryption secret (32+ random bytes).          |
+| Variable               | Description                                            |
+| ---------------------- | ------------------------------------------------------ |
+| `AUTH_SERVICE_URL`     | Where `auth-service` runs — `http://localhost:8081` in dev. Any host but `localhost` must use `https`. |
+| `AUTH_SERVICE_KEY`     | Shared secret sent with every call to `auth-service` (server only). The same value as in its `.env.local`. |
+| `AUTH_JWT_PUBLIC_JWKS` | Public key that verifies access tokens, as a JWKS on one line. `auth-service/scripts/GenerateKeys.java` prints it together with the matching private key. |
 
 ### Database — Neon Postgres
 
@@ -396,7 +425,8 @@ Back the shared market-data cache — see [Caching](#caching). Both are optional
 | Variable           | Description                                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ |
 | `E2E_DATABASE_URL` | Pooled connection string of the `e2e` Neon branch, for its `e2e_runner` role. Must not be the production endpoint — the config checks. |
-| `E2E_EMAIL`        | Email of the dedicated Auth0 test user.                                                                      |
+| `E2E_AUTH_DB_PASSWORD` | Password of the `auth_service` role on the `e2e` branch. |
+| `E2E_EMAIL`        | Email of the dedicated test user.                                                                            |
 | `E2E_PASSWORD`     | That user's password.                                                                                        |
 
 Read only by `npm run test:e2e`: locally from `.env.local`, in CI from repository secrets — see [Testing](#testing). Never set them in production.
@@ -409,7 +439,8 @@ The schema of record is the set of plain SQL files in `/migrations/`. They are a
 
 High-level model:
 
-- **users** — one row per Auth0 identity (`auth0_id` is unique).
+- **users** — one row per person who finished onboarding. `auth_id` holds the id of their login in `auth.users`. `auth0_id` is unused on this branch and stays because `master` needs it.
+- **auth.users** / **auth.sessions** — logins and sessions, in a schema of their own that only `auth-service` uses. See [Auth service](#auth-service).
 - **accounts** — brokerage accounts; a user can own more than one (e.g. "growth", "dividends").
 - **cash_ledger** — append-only cash movements. Never `UPDATE`/`DELETE`; `running_balance` gives O(1) balance reads.
 - **orders** / **executions** / **positions** / **position_history** — trade instructions, fills, materialized holdings, and daily snapshots that power portfolio charts.
@@ -465,6 +496,44 @@ Three details make that cheap during an outage:
 
 ---
 
+## Auth service
+
+This branch replaces Auth0 with [`auth-service/`](./auth-service), a Spring Boot service that owns passwords, sessions and token signing. Next.js keeps the pages and the cookies.
+
+```
+Browser ──form──▶ Next.js ──service key──▶ auth-service ──▶ Postgres, schema "auth"
+        ◀─HttpOnly cookies─
+```
+
+[Its README](./auth-service/README.md) covers the service itself: endpoints, tokens, password hashing, rate limits and configuration. This section covers the app's side.
+
+### Login and signup
+
+1. `/login` and `/signup` post the email and password to the app's own API (`POST /api/session`, `POST /api/registrations`), never to `auth-service`.
+2. The route calls `auth-service` with the service key and the visitor's IP address, which the rate limits need.
+3. `auth-service` answers with an access token (a JWT, 15 minutes) and a session token (random, up to 30 days). The app stores them in two cookies, `sm_access` and `sm_session`. Both are `HttpOnly` and `SameSite=Lax`, and production builds add `Secure` and the `__Host-` prefix.
+4. A new signup goes on to `/onboarding`, which creates the `users` row and stores the login's id in `users.auth_id`.
+
+Logging out deletes the session in `auth-service` and clears both cookies.
+
+### Every other request
+
+`src/proxy.ts` verifies the access token with the public key from the environment, so a normal request makes no call to `auth-service`. With less than 5 minutes left on the token, the proxy exchanges the session token for a new one and passes it on to the page being rendered.
+
+Only a `401` from `auth-service` ends a session. If the service is down:
+
+- A token that still works keeps working, so an outage shorter than about 5 minutes goes unnoticed.
+- With an expired token, API calls get `503 auth_unavailable` and pages go to the landing page. The cookies stay, so the user is logged in again once the service is back.
+
+### Decisions
+
+- **Not an OAuth server.** One first-party app needs no redirects, client registration or consent screen. That would change if a second app had to share the login.
+- **Two tokens.** A JWT alone can't be revoked, and a session lookup alone costs a network call on every request. The short JWT covers normal requests, and deleting the session row means no new JWT is issued. One that was already issued lasts 15 minutes at most.
+- **Never linked by email.** Signup doesn't prove who owns an address, so matching an existing `users` row by email would hand over that account. Onboarding answers `409 email_taken` instead.
+- **No email features.** This is a portfolio app without real users, so there is no email verification and no "forgot password". A password is [reset by hand](./auth-service/README.md#logins-by-hand).
+
+---
+
 ## API Documentation
 
 All route handlers live under `frontend/src/app/(main)/api/`. The API is resource-shaped: collections are plural nouns, identifiers live in the path rather than the request body, and the method carries the verb. Read three endpoints and you can predict the rest.
@@ -482,7 +551,7 @@ All route handlers live under `frontend/src/app/(main)/api/`. The API is resourc
 | `202` | Accepted but not finished — only `POST /api/transfers`. `Location` points at a status monitor. |
 | `204` | Success with nothing to say — deletes, and writes whose caller reads no body. |
 
-**One error shape.** Every session-protected route returns [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json`:
+**One error shape.** Every session-protected route, and login and signup, return [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json`:
 
 ```json
 {
@@ -500,18 +569,23 @@ All route handlers live under `frontend/src/app/(main)/api/`. The API is resourc
 | --- | --- | --- |
 | `invalid_request` | 400 | Missing field, wrong type, unparseable body. |
 | `unauthenticated` | 401 | No session cookie, or it expired. |
+| `invalid_credentials` | 401 | Wrong email or password. The answer doesn't say which. |
 | `ai_budget_exceeded` | 402 | AI allowance spent. Extensions: `spent`, `budget`. |
 | `onboarding_required` | 403 | Valid session, no `users` row yet. Client routes to `/onboarding`. |
 | `not_found` | 404 | Missing — or not the caller's. The two are deliberately indistinguishable. |
+| `email_taken` | 409 | The email already has an account. |
 | `order_not_pending` | 409 | The order already filled or was cancelled. |
 | `subscription_active` | 409 | Already subscribed; checkout refused before Stripe charges anything. |
 | `no_active_subscription` | 409 | Nothing to cancel. |
 | `payload_too_large` | 413 | Body exceeded 64 KiB. Only on routes that read through `readJsonBody` — see below. |
+| `unsupported_media_type` | 415 | Login or signup sent as anything but `application/json`. |
 | `no_upcoming_earnings` | 422 | Well-formed, but the symbol has no scheduled report. |
 | `no_push_subscriptions` | 422 | Well-formed, but no device is registered to receive a push. |
 | `transfer_cooldown_active` | 429 | Inside the 72h window. Extensions: `nextAllowedAt`, `remainingMs`. |
+| `too_many_attempts` | 429 | Too many logins or signups from one address. Sends `Retry-After`. |
 | `internal_error` | 500 | Unhandled. The cause is logged server-side, never returned. |
 | `upstream_failed` | 502 | Finnhub/xAI/Stripe failed or returned something unusable. Retryable. |
+| `auth_unavailable` | 503 | `auth-service` didn't answer, so the app can't tell who is calling. The session is kept. |
 
 **Authentication is per route, not just at the edge.** Every handler is wrapped in one of three ladders from `src/lib/http/with-auth.ts`, and `npm run prebuild` (`scripts/check-route-auth.mjs`) fails the build if any exported method is not:
 
@@ -521,20 +595,21 @@ All route handlers live under `frontend/src/app/(main)/api/`. The API is resourc
 
 Provisioning is a property of the resolver rather than the wrapper, which is the part worth knowing when adding a route: `withAccount` and `getAccountDetails` both call `getOrCreateDefaultAccount` and write, while `getDefaultAccountId` returns `null` for an account that doesn't exist. Reads that run on a timer or on mount take the last of those — `/api/missed-alerts`, `/api/transfers/cooldown` and `GET /api/push-subscriptions/{id}` — so a 60s poll never conjures an account and a watchlist for a user who never asked for one. `GET /api/watchlists` and the two `/api/portfolio/*` reads provision on purpose: it is how a first-visit user gets their default list and cash balance.
 
-The only handlers exempt from a wrapper are the five self-authenticating routes listed in `src/lib/http/public-routes.ts`, which verify a signature or shared secret themselves.
+The only handlers exempt are the seven [public routes](#public-routes) listed in `src/lib/http/public-routes.ts`. Login, logout and signup use a fourth wrapper there, `withoutSession`, which adds the shared error handling and no session check.
 
-**Body size is capped where it is read through `readJsonBody`.** `src/lib/http/read-json-body.ts` streams and counts bytes, aborting past 64 KiB — `request.json()` buffers the whole body before any field-level check can run, and Next caps Server Actions and proxy-read bodies but not a route handler, while Vercel's own request limit (4.5 MB) is far above 64 KiB. The auth wrapper answers the resulting `PayloadTooLargeError` with `413`, so the size rule lives beside the session and onboarding rules rather than being re-typed in every handler. **It is not yet universal:** the three conversation routes, `/api/onboarding` and `/api/profile` use it; the seven other write routes still call `request.json()` directly.
+**Body size is capped where it is read through `readJsonBody`.** `src/lib/http/read-json-body.ts` streams and counts bytes, aborting past 64 KiB — `request.json()` buffers the whole body before any field-level check can run, and Next caps Server Actions and proxy-read bodies but not a route handler, while Vercel's own request limit (4.5 MB) is far above 64 KiB. The auth wrapper answers the resulting `PayloadTooLargeError` with `413`, so the size rule lives beside the session and onboarding rules rather than being re-typed in every handler. **It is not yet universal:** login, signup, the three conversation routes, `/api/onboarding`, `/api/profile` and `/api/user` use it; the seven other write routes still call `request.json()` directly.
 
 **Clients go through `src/actions/http.ts`.** `apiFetch` / `apiSend` / `apiRequest` check `res.ok`, parse the problem body into a thrown `ApiError` (`status`, `code`, `detail`, `extra`), and route a `401`/`onboarding_required` to the right page. Background pollers opt out of the navigation with `redirectOnAuthFailure: false`.
 
 ### Authentication
 
-Auth0 v4 SDK auto-registers the standard routes under `/auth/*`:
+- `POST /api/session` → **204** and the two session cookies. Logs in. Body: `{ email, password }`.
+  **401 `invalid_credentials`**, **429 `too_many_attempts`**.
+- `DELETE /api/session` → **204**. Logs out: ends the session in `auth-service` and clears the cookies, even when the service can't be reached.
+- `POST /api/registrations` → **204** and the session cookies. Signs up. Body: `{ email, password }`, with a password of 8 to 64 characters.
+  **409 `email_taken`**, **429 `too_many_attempts`**. It creates only the login; the `users` row comes from `POST /api/onboarding`.
 
-- `GET /auth/login` — start login
-- `GET /auth/logout` — end session
-- `GET /auth/callback` — Auth0 callback
-- `GET /auth/profile` — current user profile
+Login and signup accept only `application/json` (**415** otherwise). A form on another site can't send that without a CORS preflight, so it can't log a visitor in to someone else's account. How the session works after that is under [Auth service](#auth-service).
 
 An unauthenticated request is handled by `proxy.ts`: page navigations get a `307` to `/`, but anything under `/api/*` gets the same `401 unauthenticated` problem+json a handler would return — so an expired session during an XHR is indistinguishable from any other auth failure, instead of arriving as `200 text/html`.
 
@@ -651,13 +726,14 @@ Copy the `whsec_...` it prints into `STRIPE_WEBHOOK_SECRET` in `frontend/.env.lo
 
 ### Public routes
 
-The five paths in `src/lib/http/public-routes.ts` are reachable without an Auth0 session because each verifies its own caller. That array is the single source of truth for both the proxy allowlist and the build-time guard script, so the two cannot drift. It holds **exact paths only** — a prefix like `/api/jobs/` would silently exempt every future route in that subtree.
+The seven paths in `src/lib/http/public-routes.ts` are reachable without a session. Apart from the health probe and signup, each verifies its own caller. That array is the single source of truth for both the proxy allowlist and the build-time guard script, so the two cannot drift. It holds **exact paths only** — a prefix like `/api/jobs/` would silently exempt every future route in that subtree.
 
 - `GET /api/health` — liveness probe returning `{ "status": "ok" }`. Used by the Docker `HEALTHCHECK` (and by the ALB target group on AWS). Does no I/O, so a slow dependency never marks the container unhealthy.
 - `POST /api/jobs/snapshot-positions` — QStash schedule, same signature scheme as the alert checkers. Writes a daily `position_history` row for every open position and rolls them up into `portfolio_daily_value`. Runs on `30 21 * * 1-5` (weekdays 21:30 UTC, after US market close).
 - `POST /api/alerts/check` — QStash webhook; Upstash signature verified against `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`. Evaluates every active price alert, atomically claims triggered rows, sends pushes, reverts alerts whose every push failed, and records `missed_alerts` for the rest.
 - `POST /api/alerts/check-earnings` — QStash webhook, same signature scheme. Triggers earnings alerts whose report date has arrived.
 - `POST /api/stripe/webhook` — Stripe webhook; signature verified against `STRIPE_WEBHOOK_SECRET`, pinned to the Node runtime so the raw body can be read verbatim. Handles `checkout.session.completed`, `customer.subscription.updated` and `customer.subscription.deleted`; mirrors state into `subscriptions` and flips `users.subscription_plan` in a single transaction.
+- `/api/session` and `/api/registrations` — login, logout and signup, described under [Authentication](#authentication-1). Login checks the password, logout acts only on the caller's own session cookie, and signup is open to anyone but rate limited.
 
 ### Documented exceptions
 
@@ -665,7 +741,7 @@ Three, each deliberate:
 
 1. **`POST /api/alerts/test-notification`** — the API's one RPC endpoint. It is an action, not a resource: there is no "test notification" entity to create. Sends a canned push to every subscription on the caller's account and returns `{ sent: n }`; **422 `no_push_subscriptions`** when there are none. Nothing in the app calls it — it exists to be hit with `curl` when verifying that a device's registration actually delivers, which is otherwise only observable by waiting for a real alert to fire.
 2. **`POST /api/stripe/checkout` and `POST /api/stripe/cancel`** keep their verb-in-path shape. There is no Checkout Session or cancellation resource this app owns — Stripe does — so there is nothing here to name. They use the auth wrappers and problem+json like everything else.
-3. **The five public routes return `{ "error": "..." }`, not problem+json.** Their consumers are QStash, Stripe and a health probe: none parse the body, all switch on status, and Stripe surfaces the raw body in its dashboard, where a `type` URL pointing at a page that doesn't exist would be worse than a plain string.
+3. **The health probe, the three jobs and the Stripe webhook return `{ "error": "..." }`, not problem+json.** Their consumers are QStash, Stripe and a health probe: none parse the body, all switch on status, and Stripe surfaces the raw body in its dashboard, where a `type` URL pointing at a page that doesn't exist would be worse than a plain string.
 
 ### Examples
 
@@ -702,7 +778,7 @@ Three recurring processes drive most of the "live" behavior:
 2. **Earnings alert checker** — `POST /api/alerts/check-earnings`, same QStash signature scheme. Claims every active `earnings` alert whose `earnings_date` has arrived, pushes it, and mirrors it into `missed_alerts`. Split from the price checker because it is date-driven rather than quote-driven and needs no market-data call at all.
 3. **Position snapshots** — `POST /api/jobs/snapshot-positions` is triggered by an Upstash QStash schedule every weekday at 21:30 UTC (`30 21 * * 1-5`, after US market close). It writes a `position_history` row per open position, plus one `portfolio_daily_value` row per account, so the portfolio charts and stats have an end-of-day anchor. Every write is an upsert on the day's date, so a QStash retry is harmless.
 
-All three run by having QStash call the public app URL, and each verifies the QStash signature itself. They are the only routes reachable without an Auth0 session besides `/api/health` and the Stripe webhook; see [API Documentation → Public routes](#public-routes).
+All three run by having QStash call the public app URL, and each verifies the QStash signature itself. They are among the few routes reachable without a session; see [API Documentation → Public routes](#public-routes).
 
 The snapshot has had three schedulers: Vercel Cron at first, then EventBridge Scheduler invoking a Lambda while the app ran on AWS (see [Previous deployment: AWS](#previous-deployment-aws-ecs-fargate)), and now QStash. Keeping it on QStash rather than Vercel Cron puts all three jobs in one place with one auth scheme.
 
@@ -717,12 +793,12 @@ StockMind AI is an installable PWA — on a phone it can be added to the home sc
 - **Manifest** — `src/app/manifest.ts` is served by Next.js at `/manifest.webmanifest` (`display: standalone`, 192/512 icons in both `any` and `maskable` variants from `public/icons/`). Next auto-injects the `<link rel="manifest">`.
 - **Service worker** — `public/sw.js`, registered from `app/layout.tsx` via `components/pwa/service-worker-registration.tsx`. It's deliberately minimal: a no-op `fetch` listener (required for Chrome to offer "Install app" rather than a shortcut) plus `push` / `notificationclick` handlers for Web Push. It does **no** asset caching, so a deploy never serves a stale app shell.
 - **iOS** — `appleWebApp` metadata + `apple-touch-icon` in `app/layout.tsx`, and `components/pwa/ios-install-hint.tsx` prompts iOS users to "Add to Home Screen" (the only way to enable notifications on iOS).
-- **Auth** — `proxy.ts` allowlists the PWA assets (`sw.js`, `manifest.webmanifest`, `icons/`, `apple-touch-icon.png`) so they load without an Auth0 session.
+- **Auth** — `proxy.ts` allowlists the PWA assets (`sw.js`, `manifest.webmanifest`, `icons/`, `apple-touch-icon.png`) so they load without a session.
 
 **Requirements & gotchas**
 
 - A service worker requires a **secure context** (HTTPS, or `localhost` in dev). In production Vercel provides it with a certificate it issues for `getstockmind.com`.
-- **Install from the canonical domain** (`https://getstockmind.com`), not a `*.vercel.app` URL — the manifest `scope`/`start_url` are relative to the origin you install from, and login only works on the domain `APP_BASE_URL` names.
+- **Install from the canonical domain** (`https://getstockmind.com`), not a `*.vercel.app` URL — the manifest `scope`/`start_url` are relative to the origin you install from, and a login counts only on the host it was made on.
 - Web Push also needs the VAPID keys (`NEXT_PUBLIC_VAPID_PUBLIC_KEY` at build time, `VAPID_PRIVATE_KEY` at runtime) — see [Environment Variables](#environment-variables).
 
 To verify, open DevTools → **Application → Manifest / Service Workers**, or run a **Lighthouse → PWA** audit against the deployed site.
@@ -730,6 +806,8 @@ To verify, open DevTools → **Application → Manifest / Service Workers**, or 
 ---
 
 ## Deployment
+
+> This section describes production, which is deployed from `master` with Auth0. The `auth-service` branch is not deployed anywhere.
 
 Production runs on **Vercel**, deployed by its Git integration. From June to November 2026 the app ran as a container on **AWS ECS Fargate** instead; that setup, its pipeline and the reasons for leaving it are documented under [Previous deployment: AWS](#previous-deployment-aws-ecs-fargate).
 

@@ -1,6 +1,8 @@
 # auth-service
 
-The authentication service for StockMind AI: a Spring Boot application that owns credentials, sessions and token signing. It is being built to replace Auth0; until the cutover, the frontend still uses Auth0.
+The authentication service for StockMind AI: a Spring Boot application that owns credentials, sessions and token signing. It replaces Auth0 on the `auth-service` branch, which is a showcase: it is never merged, and production keeps Auth0. The service runs locally and in CI, and isn't hosted.
+
+This file covers the service. How the app uses it is in the [main README](../README.md#auth-service).
 
 ```
 Browser ──▶ Next.js (UI, cookies) ──service key──▶ auth-service ──▶ Postgres, schema "auth"
@@ -51,11 +53,46 @@ cp .env.example .env.local   # then fill it in
 ./mvnw verify                # tests
 ```
 
+To log in through the app, start the frontend too: see [Getting Started](../README.md#getting-started).
+
 ## Run in Docker
 
 ```bash
 docker build -t stockmind-auth .
 docker run --rm -m 512m -p 8081:8081 --env-file .env.local stockmind-auth
+```
+
+## Logins by hand
+
+There is no admin API and no "forgot password". Two jobs are done in SQL, as the database owner, because `auth_service` can't update or delete users. Emails are stored in lowercase, and `{bcrypt}` tells Spring Security how the password was hashed.
+
+Both need `pgcrypto`, once per database:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+```
+
+**Give an existing app user a login.** The demo user from `npm run seed:demo` and the e2e test user start without one. The result must be `UPDATE 1`; `UPDATE 0` means no app user has that email, and the login was created without a link.
+
+```sql
+WITH login AS (
+  INSERT INTO auth.users (email, password_hash)
+  VALUES ('demo@getstockmind.com', '{bcrypt}' || crypt('demouser1!', gen_salt('bf', 10)))
+  RETURNING id, email
+)
+UPDATE users SET auth_id = login.id FROM login WHERE users.email = login.email;
+```
+
+**Reset a password.** This also ends the user's sessions, and reports how many as `DELETE n`.
+
+```sql
+WITH changed AS (
+  UPDATE auth.users
+  SET password_hash = '{bcrypt}' || crypt('new-password', gen_salt('bf', 10)), updated_at = NOW()
+  WHERE email = 'someone@example.com'
+  RETURNING id
+)
+DELETE FROM auth.sessions USING changed WHERE user_id = changed.id;
 ```
 
 ## Configuration
