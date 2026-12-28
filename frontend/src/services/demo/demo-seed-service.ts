@@ -17,7 +17,6 @@ import { getDb } from "@/lib/db"
  * the trade history and the performance chart are seeded.
  */
 
-const DEMO_AUTH0_SUB = "auth0|6a3fa0b0dbd594d590a907c3"
 const DEMO_EMAIL = "demo@getstockmind.com"
 const DEMO_NAME = "Demo User"
 
@@ -262,12 +261,13 @@ function buildDailyValues(endDate: Date): DailyRow[] {
 
 async function ensureDemoIdentity(sql: Sql): Promise<{ userId: number; accountId: number }> {
   // Upsert the user WITHOUT touching subscription_plan / stripe_customer_id.
+  // auth_id is left alone too: the login lives in auth-service, and a new row
+  // has to be linked to it by hand before the demo user can get past onboarding.
   const userRows = (await sql`
-    INSERT INTO users (auth0_id, email, full_name, is_demo, onboarded_at)
-    VALUES (${DEMO_AUTH0_SUB}, ${DEMO_EMAIL}, ${DEMO_NAME}, true, NOW())
-    ON CONFLICT (auth0_id) DO UPDATE
+    INSERT INTO users (email, full_name, is_demo, onboarded_at)
+    VALUES (${DEMO_EMAIL}, ${DEMO_NAME}, true, NOW())
+    ON CONFLICT (email) DO UPDATE
     SET full_name = EXCLUDED.full_name,
-        email = EXCLUDED.email,
         is_demo = true,
         onboarded_at = COALESCE(users.onboarded_at, NOW()),
         updated_at = NOW()
