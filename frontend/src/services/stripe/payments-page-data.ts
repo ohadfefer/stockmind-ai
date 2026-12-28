@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 import { getSession } from "@/lib/auth/session"
 import {
-  getSubscriptionForAuth0Id,
+  getSubscriptionForAuthId,
   type UserSubscriptionView,
 } from "@/services/stripe/subscription-service"
 import {
@@ -50,9 +50,9 @@ function logAndRethrow(label: string) {
 export async function loadPaymentsPageData(): Promise<PaymentsPageData> {
   const session = await getSession()
   if (!session) redirect("/login")
-  const auth0Id = session.user.sub
+  const authId = session.user.sub
 
-  const subscriptionPromise = getSubscriptionForAuth0Id(auth0Id).catch(
+  const subscriptionPromise = getSubscriptionForAuthId(authId).catch(
     logAndRethrow("payments subscription failed"),
   )
 

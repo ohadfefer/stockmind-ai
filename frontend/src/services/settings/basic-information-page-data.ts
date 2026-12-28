@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { getSession } from "@/lib/auth/session"
-import { getUserDetailsByAuth0Id, type UserDetails } from "@/services/user-service"
+import { getUserDetailsByAuthId, type UserDetails } from "@/services/user-service"
 
 export interface BasicInformationPageData {
   detailsPromise: Promise<UserDetails>
@@ -15,12 +15,12 @@ function logAndRethrow(label: string) {
   }
 }
 
-async function loadDetails(auth0Id: string): Promise<UserDetails> {
-  const details = await getUserDetailsByAuth0Id(auth0Id)
+async function loadDetails(authId: string): Promise<UserDetails> {
+  const details = await getUserDetailsByAuthId(authId)
   // Rejects rather than resolving null: the (main) layout already sends anyone
   // without a finished onboarding back to /onboarding, so by the time this runs
   // a missing row is a data problem for the error boundary to show.
-  if (!details) throw new Error(`no users row for auth0 id ${auth0Id}`)
+  if (!details) throw new Error(`no users row for auth id ${authId}`)
   return details
 }
 

@@ -19,7 +19,7 @@ import { QuoteMeta } from "@/components/details/quote-meta"
 import { FollowButton } from "@/components/details/follow-button"
 import { CreateAlertDialog } from "@/components/alerts/create-alert-dialog"
 import { getStockData } from "@/services/stock/stock-service"
-import { getUserIdByAuth0Id } from "@/services/user-service"
+import { getUserIdByAuthId } from "@/services/user-service"
 import { isFollowing } from "@/services/watchlist/watchlist-items-service"
 import { getSession } from "@/lib/auth/session"
 
@@ -38,7 +38,7 @@ export default async function DetailsPage({
 
   let initialFollowing = false
   if (session?.user?.sub) {
-    const userId = await getUserIdByAuth0Id(session.user.sub)
+    const userId = await getUserIdByAuthId(session.user.sub)
     if (userId) {
       initialFollowing = await isFollowing(userId, upperSymbol)
     }

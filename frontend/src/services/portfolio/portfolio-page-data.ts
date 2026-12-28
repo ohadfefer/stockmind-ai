@@ -13,7 +13,7 @@ import {
   type PortfolioReview,
 } from "@/services/ai/portfolio-review-service"
 import {
-  getSubscriptionForAuth0Id,
+  getSubscriptionForAuthId,
   type UserSubscriptionPlan,
 } from "@/services/stripe/subscription-service"
 
@@ -45,7 +45,7 @@ async function resolvePortfolioContext(): Promise<PortfolioContext | null> {
 
   const [ctx, subscription] = await Promise.all([
     resolveAccountContext(),
-    getSubscriptionForAuth0Id(session.user.sub),
+    getSubscriptionForAuthId(session.user.sub),
   ])
   if (!ctx) return null
 

@@ -2,8 +2,8 @@ import { NextResponse } from "next/server"
 import { withAuth } from "@/lib/http/with-auth"
 import { conflict, internal } from "@/lib/http/problem"
 import { createSubscriptionCheckoutSession } from "@/services/stripe/stripe-service"
-import { getStripeCustomerIdByAuth0Id } from "@/services/user-service"
-import { hasActiveSubscriptionForAuth0Id } from "@/services/stripe/subscription-service"
+import { getStripeCustomerIdByAuthId } from "@/services/user-service"
+import { hasActiveSubscriptionForAuthId } from "@/services/stripe/subscription-service"
 
 /**
  * Verb-in-path RPC, kept as-is: there is no Checkout Session resource this app
@@ -24,14 +24,14 @@ export const POST = withAuth(async (_request, { session }) => {
   // Reject before creating a Checkout Session — otherwise Stripe charges
   // the card and the webhook upsert later trips on the partial unique
   // index, leaving two active subs in Stripe but only one in our DB.
-  if (await hasActiveSubscriptionForAuth0Id(session.user.sub)) {
+  if (await hasActiveSubscriptionForAuthId(session.user.sub)) {
     return conflict(
       "subscription_active",
       "You already have an active subscription.",
     )
   }
 
-  const stripeCustomerId = await getStripeCustomerIdByAuth0Id(session.user.sub)
+  const stripeCustomerId = await getStripeCustomerIdByAuthId(session.user.sub)
   const url = await createSubscriptionCheckoutSession({
     baseUrl,
     stripeCustomerId: stripeCustomerId ?? undefined,

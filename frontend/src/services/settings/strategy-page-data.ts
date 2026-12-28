@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { getSession } from "@/lib/auth/session"
-import { findUserIdByAuth0Id } from "@/services/user-service"
+import { findUserIdByAuthId } from "@/services/user-service"
 import { getUserProfile, type UserProfile } from "@/services/user-profile-service"
 
 export interface StrategyPageData {
@@ -16,8 +16,8 @@ function logAndRethrow(label: string) {
   }
 }
 
-async function loadProfile(auth0Id: string): Promise<UserProfile> {
-  const userId = await findUserIdByAuth0Id(auth0Id)
+async function loadProfile(authId: string): Promise<UserProfile> {
+  const userId = await findUserIdByAuthId(authId)
   const profile = userId === null ? null : await getUserProfile(userId)
   // Rejects rather than resolving null: the (main) layout already sends
   // anyone without a finished onboarding back to /onboarding, so by the time

@@ -4,7 +4,7 @@ import {
   assertCanStartTurn,
   BudgetExceededError,
 } from "@/services/ai/budget-service"
-import { getSubscriptionForAuth0Id } from "@/services/stripe/subscription-service"
+import { getSubscriptionForAuthId } from "@/services/stripe/subscription-service"
 
 /**
  * The per-user AI spend gate, expressed as a problem+json early return.
@@ -20,9 +20,9 @@ import { getSubscriptionForAuth0Id } from "@/services/stripe/subscription-servic
  */
 export async function aiBudgetExceeded(
   userId: number,
-  auth0Id: string,
+  authId: string,
 ): Promise<NextResponse | null> {
-  const subscription = await getSubscriptionForAuth0Id(auth0Id)
+  const subscription = await getSubscriptionForAuthId(authId)
 
   try {
     await assertCanStartTurn(userId, subscription?.plan ?? "free")

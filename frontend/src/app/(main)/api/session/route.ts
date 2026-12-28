@@ -9,14 +9,14 @@ import { withoutSession } from "@/lib/http/with-auth"
 import { getClientIp } from "@/lib/request-ip"
 import { getDefaultAccountId } from "@/services/account/account-service"
 import { logAudit } from "@/services/audit-log-service"
-import { getUserIdByAuth0Id } from "@/services/user-service"
+import { getUserIdByAuthId } from "@/services/user-service"
 
 async function logAuthEvent(
   action: "login" | "logout",
   authId: string,
   ipAddress: string | null,
 ): Promise<void> {
-  const userId = await getUserIdByAuth0Id(authId)
+  const userId = await getUserIdByAuthId(authId)
   // Someone who hasn't finished onboarding has no users row to log against.
   if (!userId) return
   const accountId = await getDefaultAccountId(userId)

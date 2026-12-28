@@ -1,5 +1,5 @@
 import { getSession, type Session } from "@/lib/auth/session"
-import { findUserIdByAuth0Id } from "@/services/user-service"
+import { findUserIdByAuthId } from "@/services/user-service"
 import { getOrCreateDefaultAccount } from "@/services/account/account-service"
 import {
   internal,
@@ -146,7 +146,7 @@ export function withUser<P = EmptyParams>(
       const session = await getSession()
       if (!session) return unauthenticated()
 
-      const userId = await findUserIdByAuth0Id(session.user.sub)
+      const userId = await findUserIdByAuthId(session.user.sub)
       if (!userId) return onboardingRequired()
 
       return handler(request, { session, userId }, routeCtx)
@@ -161,7 +161,7 @@ export function withAccount<P = EmptyParams>(
       const session = await getSession()
       if (!session) return unauthenticated()
 
-      const userId = await findUserIdByAuth0Id(session.user.sub)
+      const userId = await findUserIdByAuthId(session.user.sub)
       if (!userId) return onboardingRequired()
 
       const accountId = await getOrCreateDefaultAccount(userId)

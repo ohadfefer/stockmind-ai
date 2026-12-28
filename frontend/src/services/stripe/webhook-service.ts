@@ -1,6 +1,6 @@
 import type Stripe from "stripe"
 import { getStripeClient } from "./stripe-service"
-import { getUserIdByAuth0Id } from "../user-service"
+import { getUserIdByAuthId } from "../user-service"
 import {
   getUserIdByStripeCustomerId,
   revalidateSubscriptionByUserId,
@@ -42,13 +42,13 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<void> {
 async function handleCheckoutCompleted(session: Stripe.Checkout.Session): Promise<void> {
   if (session.mode !== "subscription") return
 
-  const auth0Id = session.client_reference_id
-  if (!auth0Id) {
+  const authId = session.client_reference_id
+  if (!authId) {
     throw new Error("checkout.session.completed: missing client_reference_id")
   }
-  const userId = await getUserIdByAuth0Id(auth0Id)
+  const userId = await getUserIdByAuthId(authId)
   if (!userId) {
-    throw new Error(`checkout.session.completed: no user for auth0_id=${auth0Id}`)
+    throw new Error(`checkout.session.completed: no user for auth_id=${authId}`)
   }
 
   const customerId = resolveId(session.customer)

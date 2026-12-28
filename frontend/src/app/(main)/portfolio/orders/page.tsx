@@ -1,7 +1,7 @@
 import { ArrowLeft, ClipboardList } from "lucide-react"
 import Link from "next/link"
 import { getSession } from "@/lib/auth/session"
-import { getUserIdByAuth0Id } from "@/services/user-service"
+import { getUserIdByAuthId } from "@/services/user-service"
 import { getOrCreateDefaultAccount } from "@/services/account/account-service"
 import { getOrdersByAccountId, type Order } from "@/services/order-service"
 import { ExecuteOrderButton } from "@/components/portfolio/execute-order-button"
@@ -14,7 +14,7 @@ export default async function OrdersPage() {
   let orders: Order[] = []
 
   if (session) {
-    const userId = await getUserIdByAuth0Id(session.user.sub)
+    const userId = await getUserIdByAuthId(session.user.sub)
     if (userId) {
       const accountId = await getOrCreateDefaultAccount(userId)
       orders = await getOrdersByAccountId(accountId)

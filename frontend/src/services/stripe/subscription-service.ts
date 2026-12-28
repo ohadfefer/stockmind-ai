@@ -1,8 +1,8 @@
 import { revalidateTag, unstable_cache } from "next/cache"
 import { getDb } from "@/lib/db"
 
-function getSubscriptionCacheTag(auth0Id: string): string {
-  return `subscription:${auth0Id}`
+function getSubscriptionCacheTag(authId: string): string {
+  return `subscription:${authId}`
 }
 
 /**
@@ -15,8 +15,8 @@ function getSubscriptionCacheTag(auth0Id: string): string {
  * cancel, the first AI request after an upgrade — would still get the old
  * row and only refresh it in the background.
  */
-export function revalidateSubscription(auth0Id: string): void {
-  revalidateTag(getSubscriptionCacheTag(auth0Id), { expire: 0 })
+export function revalidateSubscription(authId: string): void {
+  revalidateTag(getSubscriptionCacheTag(authId), { expire: 0 })
 }
 
 export type SubscriptionType = "one_off" | "recurring"
@@ -167,15 +167,15 @@ export interface ActiveSubscriptionRow {
 // subscribe attempt BEFORE creating a Checkout Session — the partial unique
 // index idx_subscriptions_user_active would catch it eventually, but only
 // after Stripe has already charged the card.
-export async function hasActiveSubscriptionForAuth0Id(
-  auth0Id: string,
+export async function hasActiveSubscriptionForAuthId(
+  authId: string,
 ): Promise<boolean> {
   const sql = getDb()
   const rows = await sql`
     SELECT 1
     FROM subscriptions s
     JOIN users u ON u.id = s.user_id
-    WHERE u.auth_id = ${auth0Id}
+    WHERE u.auth_id = ${authId}
       AND s.status IN ('active', 'trialing', 'past_due')
     LIMIT 1
   `
@@ -226,8 +226,8 @@ export interface UserSubscriptionView {
 // on every navigation. Invalidation is tag-driven — the Stripe webhook and the
 // cancel API call revalidateSubscription whenever the row changes, so the
 // cached view stays in lock-step with truth.
-export async function getSubscriptionForAuth0Id(
-  auth0Id: string,
+export async function getSubscriptionForAuthId(
+  authId: string,
 ): Promise<UserSubscriptionView | null> {
   return unstable_cache(
     async (): Promise<UserSubscriptionView | null> => {
@@ -247,7 +247,7 @@ export async function getSubscriptionForAuth0Id(
         LEFT JOIN subscriptions s
           ON s.user_id = u.id
          AND s.status IN ('active', 'trialing', 'past_due')
-        WHERE u.auth_id = ${auth0Id}
+        WHERE u.auth_id = ${authId}
         LIMIT 1
       `
       const row = rows[0]
@@ -264,12 +264,12 @@ export async function getSubscriptionForAuth0Id(
         stripeCustomerId: (row.stripe_customer_id as string | null) ?? null,
       }
     },
-    ["subscription-by-auth0-id", auth0Id],
+    ["subscription-by-auth-id", authId],
     // 60s ceiling on staleness if tag revalidation ever misses (failed
     // webhook delivery, transient revalidateTag throw). Plan changes are
     // rare so the extra DB hits are negligible; the TTL is just a safety
     // net behind the primary tag-based invalidation.
-    { tags: [getSubscriptionCacheTag(auth0Id)], revalidate: 60 },
+    { tags: [getSubscriptionCacheTag(authId)], revalidate: 60 },
   )()
 }
 
@@ -281,6 +281,6 @@ export async function revalidateSubscriptionByUserId(
 ): Promise<void> {
   const sql = getDb()
   const rows = await sql`SELECT auth_id FROM users WHERE id = ${userId}`
-  const auth0Id = rows[0]?.auth_id as string | undefined
-  if (auth0Id) revalidateSubscription(auth0Id)
+  const authId = rows[0]?.auth_id as string | undefined
+  if (authId) revalidateSubscription(authId)
 }

@@ -41,13 +41,13 @@ function validate(body: unknown): OnboardingPayload | string {
  * 500; the hand-rolled try/catch that used to do that is gone.
  */
 export const POST = withAuth(async (request, { session }) => {
-  const { sub: auth0Id, email } = session.user
+  const { sub: authId, email } = session.user
 
   const parsed = validate(await readJsonBody(request))
   if (typeof parsed === "string") return invalid(parsed)
 
   const inserted = await insertUser({
-    auth0Id,
+    authId,
     email,
     fullName: parsed.fullName,
   }).catch((err) => {
@@ -85,7 +85,7 @@ export const POST = withAuth(async (request, { session }) => {
   await markUserOnboarded(userId)
   // The (main) layout caches the onboarded flag. Clear it so the redirect
   // that follows lands in the app instead of bouncing back here.
-  revalidateShellUser(auth0Id)
+  revalidateShellUser(authId)
 
   if (wasCreated) {
     await logAudit({

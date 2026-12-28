@@ -2,7 +2,7 @@ import { NeonDbError } from "@neondatabase/serverless"
 import { getDb } from "@/lib/db"
 
 export interface InsertUserParams {
-  auth0Id: string
+  authId: string
   email: string
   fullName: string
 }
@@ -38,7 +38,7 @@ export async function insertUser(
   const sql = getDb()
   const rows = await sql`
     INSERT INTO users (auth_id, email, full_name)
-    VALUES (${params.auth0Id}, ${params.email}, ${params.fullName})
+    VALUES (${params.authId}, ${params.email}, ${params.fullName})
     ON CONFLICT (auth_id) DO UPDATE
     SET full_name = ${params.fullName}, updated_at = NOW()
     RETURNING id, (xmax = 0) AS was_created
@@ -58,12 +58,12 @@ export async function insertUser(
  * Best-effort lookup: a query failure is indistinguishable from a missing row,
  * both returning null. Only use this where null genuinely means "skip" — e.g.
  * audit logging, which must never break a request. Anything that
- * turns null into a user-visible status wants findUserIdByAuth0Id instead.
+ * turns null into a user-visible status wants findUserIdByAuthId instead.
  */
-export async function getUserIdByAuth0Id(auth0Id: string): Promise<number | null> {
+export async function getUserIdByAuthId(authId: string): Promise<number | null> {
   const sql = getDb()
   try {
-    const rows = await sql`SELECT id FROM users WHERE auth_id = ${auth0Id}`
+    const rows = await sql`SELECT id FROM users WHERE auth_id = ${authId}`
     return rows[0]?.id ?? null
   } catch {
     return null
@@ -76,18 +76,18 @@ export async function getUserIdByAuth0Id(auth0Id: string): Promise<number | null
  * swallowing here would tell an onboarded user to re-onboard on a Neon blip,
  * and the client redirect would strand them on a page that also needs the DB.
  */
-export async function findUserIdByAuth0Id(auth0Id: string): Promise<number | null> {
+export async function findUserIdByAuthId(authId: string): Promise<number | null> {
   const sql = getDb()
-  const rows = await sql`SELECT id FROM users WHERE auth_id = ${auth0Id}`
+  const rows = await sql`SELECT id FROM users WHERE auth_id = ${authId}`
   return rows[0]?.id ?? null
 }
 
-export async function getStripeCustomerIdByAuth0Id(
-  auth0Id: string,
+export async function getStripeCustomerIdByAuthId(
+  authId: string,
 ): Promise<string | null> {
   const sql = getDb()
   const rows = await sql`
-    SELECT stripe_customer_id FROM users WHERE auth_id = ${auth0Id}
+    SELECT stripe_customer_id FROM users WHERE auth_id = ${authId}
   `
   return (rows[0]?.stripe_customer_id as string | null) ?? null
 }
@@ -105,12 +105,12 @@ function toUserDetails(row: Record<string, unknown> | undefined): UserDetails | 
  * the session already identifies, so looking the id up first would be a second
  * HTTP round-trip to Neon for nothing.
  */
-export async function getUserDetailsByAuth0Id(
-  auth0Id: string,
+export async function getUserDetailsByAuthId(
+  authId: string,
 ): Promise<UserDetails | null> {
   const sql = getDb()
   const rows = await sql`
-    SELECT full_name, email FROM users WHERE auth_id = ${auth0Id}
+    SELECT full_name, email FROM users WHERE auth_id = ${authId}
   `
   return toUserDetails(rows[0])
 }

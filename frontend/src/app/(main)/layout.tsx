@@ -7,7 +7,7 @@ import { NavigationLoaderProvider } from "@/components/navigation-loader"
 import { MainContainer } from "@/components/main-container"
 import { getSession } from "@/lib/auth/session"
 import { getShellUser } from "@/services/shell-user-service"
-import { getSubscriptionForAuth0Id } from "@/services/stripe/subscription-service"
+import { getSubscriptionForAuthId } from "@/services/stripe/subscription-service"
 
 export default async function MainLayout({
   children,
@@ -25,7 +25,7 @@ export default async function MainLayout({
     redirect("/onboarding")
   }
 
-  const subscription = user ? await getSubscriptionForAuth0Id(user.sub) : null
+  const subscription = user ? await getSubscriptionForAuthId(user.sub) : null
 
   const userProps: SidebarUserProps = {
     userName: shellUser?.fullName,

@@ -10,8 +10,8 @@ export interface ShellUser {
   onboarded: boolean
 }
 
-function getShellUserCacheTag(auth0Id: string): string {
-  return `shell-user:${auth0Id}`
+function getShellUserCacheTag(authId: string): string {
+  return `shell-user:${authId}`
 }
 
 /**
@@ -24,8 +24,8 @@ function getShellUserCacheTag(auth0Id: string): string {
  * router.refresh(), the redirect out of onboarding — would still get the old
  * row and only refresh it in the background.
  */
-export function revalidateShellUser(auth0Id: string): void {
-  revalidateTag(getShellUserCacheTag(auth0Id), { expire: 0 })
+export function revalidateShellUser(authId: string): void {
+  revalidateTag(getShellUserCacheTag(authId), { expire: 0 })
 }
 
 /**
@@ -39,7 +39,7 @@ export function revalidateShellUser(auth0Id: string): void {
  * always has. The failure is caught outside the cache, so a Neon blip is
  * never stored.
  */
-export async function getShellUser(auth0Id: string): Promise<ShellUser | null> {
+export async function getShellUser(authId: string): Promise<ShellUser | null> {
   try {
     return await unstable_cache(
       async (): Promise<ShellUser | null> => {
@@ -47,7 +47,7 @@ export async function getShellUser(auth0Id: string): Promise<ShellUser | null> {
         const rows = await sql`
           SELECT full_name, onboarded_at IS NOT NULL AS onboarded
           FROM users
-          WHERE auth_id = ${auth0Id}
+          WHERE auth_id = ${authId}
         `
         const row = rows[0]
         if (!row) return null
@@ -56,11 +56,11 @@ export async function getShellUser(auth0Id: string): Promise<ShellUser | null> {
           onboarded: row.onboarded as boolean,
         }
       },
-      ["shell-user-by-auth0-id", auth0Id],
+      ["shell-user-by-auth-id", authId],
       // The 60s ceiling is for writers that can't reach this process's cache,
       // like the demo seed script or a manual SQL fix. In-app writers call
       // revalidateShellUser.
-      { tags: [getShellUserCacheTag(auth0Id)], revalidate: 60 },
+      { tags: [getShellUserCacheTag(authId)], revalidate: 60 },
     )()
   } catch (err) {
     console.error("[getShellUser] failed", err)
