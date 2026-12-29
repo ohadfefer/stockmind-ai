@@ -1,8 +1,10 @@
-name: E2E tests
+name: Tests
 
-# Run the Playwright suite on every push to this branch, and on demand. It starts
-# auth-service and the app, logs in as the dedicated test user and runs against
-# the e2e Neon branch (see README → Testing).
+# Run both test suites on every push to this branch, and on demand:
+# - auth-service: the Spring service's own tests, against a throwaway Postgres.
+# - e2e: the Playwright suite. It starts auth-service and the app, logs in as the
+#   dedicated test user and runs against the e2e Neon branch.
+# See README → Testing.
 #
 # auth-service is a showcase branch that never merges into master, so there is no
 # pull request to run on. master has its own version of this file.
@@ -11,22 +13,48 @@ on:
     branches: [auth-service]
   workflow_dispatch: {}
 
-# Every run shares one test user and one database branch, so two runs at once
-# would undo each other's writes. Run them one at a time, across all branches.
-# Never cancel one in progress: it could stop between a write and its cleanup.
-# Only one run can wait, though: a newer one cancels it, even if it belongs to a
-# pull request into master. Re-run that check if it happens.
-concurrency:
-  group: e2e
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 jobs:
+  # Needs no secrets: the tests start their own Postgres in Docker, which the
+  # runner has, and make their own keys.
+  auth-service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: auth-service
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+          # The second file gives this job a cache of its own: the e2e job's
+          # lacks the plugins that run the tests and build the jar.
+          cache-dependency-path: |
+            auth-service/pom.xml
+            auth-service/.mvn/wrapper/maven-wrapper.properties
+
+      - name: Run JUnit tests
+        run: ./mvnw -B -ntp verify
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Every run shares one test user and one database branch, so two runs at once
+    # would undo each other's writes. Run them one at a time, across all branches.
+    # Never cancel one in progress: it could stop between a write and its cleanup.
+    # Only one run can wait, though: a newer one cancels it, even if it belongs to a
+    # pull request into master. Re-run that check if it happens.
+    concurrency:
+      group: e2e
+      cancel-in-progress: false
     defaults:
       run:
         working-directory: frontend

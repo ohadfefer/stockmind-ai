@@ -187,7 +187,7 @@ stockmind-ai/
 ├── .github/
 │   └── workflows/
 │       ├── deploy.yml        # Archived AWS pipeline (manual-only) — ARM64 image → ECR → ECS
-│       └── e2e.yml           # Playwright e2e suite on every push to this branch
+│       └── e2e.yml           # Playwright and auth-service tests on every push to this branch
 ├── auth-service/             # Spring Boot service: passwords, sessions, token signing
 │   ├── README.md             # Its API, design and configuration
 │   ├── Dockerfile            # Multi-stage build → JRE image, non-root
@@ -322,12 +322,12 @@ npx playwright show-report   # Open the HTML report of the last run
 
 ### In CI
 
-On this branch `.github/workflows/e2e.yml` runs the suite on every push and on demand (`workflow_dispatch`). There is no pull request to run on, since the branch never merges. `master` has its own version, which runs on every pull request and is required for merging.
+On this branch `.github/workflows/e2e.yml` runs the suite on every push and on demand (`workflow_dispatch`), with `auth-service`'s own tests as a second job that needs no secrets. There is no pull request to run on, since the branch never merges. `master` has its own version, which runs on every pull request and is required for merging.
 
-- Runs queue in one `e2e` concurrency group across all branches, and one in progress is never cancelled. Every run shares the test user and the `e2e` branch, `master`'s runs included, so two at once would undo each other's writes. For the same reason, don't run the suite locally while CI is running it.
+- Runs of the `e2e` job queue in one `e2e` concurrency group across all branches, and one in progress is never cancelled. Every run shares the test user and the `e2e` branch, `master`'s runs included, so two at once would undo each other's writes. For the same reason, don't run the suite locally while CI is running it.
 - `forbidOnly` fails the run if a `test.only` was committed.
 - No report or trace is uploaded. They hold a live session cookie, and anyone signed in to GitHub can download a public repo's artifacts. A failure is read from the job log.
-- The job gets only what the app needs to serve the pages under test. Redis, xAI, Stripe, FMP, VAPID and QStash stay out: the app runs without them and no spec depends on them. Redis above all, since its token can write the production cache. Without it, each render calls Finnhub directly.
+- The `e2e` job gets only what the app needs to serve the pages under test. Redis, xAI, Stripe, FMP, VAPID and QStash stay out: the app runs without them and no spec depends on them. Redis above all, since its token can write the production cache. Without it, each render calls Finnhub directly.
 
 **Required repository secrets:**
 
