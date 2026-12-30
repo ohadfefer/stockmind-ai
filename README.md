@@ -4,6 +4,8 @@ An AI-powered stock research and analysis dashboard built on top of a simulated 
 
 > Repository: [ohadfefer/stockmind-ai](https://github.com/ohadfefer/stockmind-ai)
 
+> **Also in this repo:** the [`auth-service` branch](https://github.com/ohadfefer/stockmind-ai/tree/auth-service) replaces Auth0 with a self-built Spring Boot / Spring Security service. It's a showcase that runs locally and in CI; the live site uses Auth0.
+
 ---
 
 ## Features
